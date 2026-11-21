@@ -65,15 +65,15 @@ The CI pipeline SHALL include a job that compiles `cv/main_example.tex` with `lu
 - **THEN** the job fails with an error message showing the LaTeX errors
 
 ### Requirement: CLI typecheck
-The CI pipeline SHALL include a matrix job that typechecks each installed CLI scraper (linkedin-search, freehire-search) by running `bun install` and `bun run typecheck` in each CLI's directory. The job SHALL NOT run live portal tests (network-flaky, LinkedIn ToS).
+The CI pipeline SHALL include a matrix job that runs `bun install` and `bun run typecheck` for every installed CLI package: `linkedin-search`, `freehire-search`, `arc-search`, `getonboard-search`, `remoteok-search`, `remotive-search`, `indeed-search`, `glassdoor-search`, `google-ats-search`, `flexjobs-search`, and `job-scraper`. The job SHALL NOT perform live portal scraping.
 
-#### Scenario: CLI typechecks pass
-- **WHEN** the typecheck job runs for linkedin-search and freehire-search
-- **THEN** both CLIs pass `bun run typecheck` with exit code 0
+#### Scenario: All installed CLIs typecheck
+- **WHEN** the typecheck matrix runs
+- **THEN** every listed CLI passes `bun run typecheck` with exit code 0
 
 #### Scenario: CLI typecheck fails
-- **WHEN** a CLI has a TypeScript type error
-- **THEN** the matrix job for that CLI fails and the error is reported
+- **WHEN** any listed CLI has a TypeScript type error
+- **THEN** its matrix entry fails and the error is reported
 
 ### Requirement: Placeholder integrity (upstream only)
 The CI pipeline SHALL include a job that verifies tracked template files still contain expected `[PLACEHOLDER]` tokens. This job SHALL run only on the upstream repository (`github.repository == 'HeberYesid/jobsearch'`), not on forks.
@@ -114,4 +114,18 @@ The repo SHALL include a `CONTRIBUTING.md` file with guidelines for adding new p
 #### Scenario: Contributor reads contributing guide
 - **WHEN** a contributor reads `CONTRIBUTING.md`
 - **THEN** they find instructions for adding portals, templates, running local CI checks, and the OpenSpec propose→apply→archive workflow
+
+### Requirement: Offline CLI tests
+The CI pipeline SHALL run `bun test` for the portal CLIs and scraper utility package that contain committed offline fixtures: `linkedin-search`, `freehire-search`, `indeed-search`, `glassdoor-search`, `google-ats-search`, `flexjobs-search`, and `job-scraper`. Tests SHALL mock network access and SHALL NOT require live portal responses.
+
+#### Scenario: Offline tests pass
+- **WHEN** the test matrix runs against the committed fixtures
+- **THEN** every listed package exits successfully without contacting a portal
+
+### Requirement: Dependency audit
+The CI pipeline SHALL audit the exporter package dependencies with `bun audit` so known high-severity vulnerabilities in the XLSX writer cannot be introduced unnoticed.
+
+#### Scenario: Exporter dependencies are clean
+- **WHEN** the dependency-audit job runs after `bun install`
+- **THEN** `bun audit` exits successfully
 

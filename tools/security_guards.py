@@ -71,6 +71,13 @@ REQUIRED_IGNORE_RULES = [
     "documents/references/*",
     "documents/applications/*",
     "job_scraper/*",
+    "job_search_tracker.csv",
+    "app/dist/",
+    "app/**/.scratch/",
+    "cv/main_*.tex",
+    "!cv/main_example.tex",
+    "cover_letters/cover_*.tex",
+    "!cover_letters/cover_example.tex",
 ]
 
 FORBIDDEN_SCRIPTS = {"preinstall", "install", "postinstall", "prepare", "prepack"}
@@ -135,6 +142,7 @@ def check_package_manifests() -> None:
         for p in ROOT.glob(".opencode/**/package.json")
         if "node_modules" not in p.parts
     ]
+    manifests.extend(ROOT.glob("app/package.json"))
     if not manifests:
         # Not an error — some forks may not have CLI tools
         print("note: no package.json files found under .opencode/")
