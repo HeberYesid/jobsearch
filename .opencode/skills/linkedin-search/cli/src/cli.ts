@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 import { runSearch, type SearchOpts } from "./commands/search.js"
 import { runDetail, type DetailOpts } from "./commands/detail.js"
+import { workTypeFlag } from "./helpers.js"
 
 interface Flags {
   _: string[]
@@ -39,6 +40,7 @@ SEARCH FLAGS
                           "Berlin, Germany", "London, United Kingdom", or "Remote".
   --query, -q <text>      Keywords (job title, skill, or role). Recommended.
   --jobage <days>         Posted within N days: 1, 7, 14, 30. Default: all.
+  --jobage-minutes <n>    Posted within N minutes (mutually exclusive with --jobage).
   --remote <mode>         remote | hybrid | onsite. Filter by workplace type.
   --page <n>              1-indexed page (10 results/page). Default 1.
   --limit, -n <n>         Cap results emitted (client-side).
@@ -85,10 +87,19 @@ async function main(): Promise<number> {
       return val
     }
 
+    if (flags.jobage !== undefined && flags["jobage-minutes"] !== undefined) {
+      process.stderr.write(JSON.stringify({ error: "--jobage and --jobage-minutes are mutually exclusive", code: "BAD_ARG" }) + "\n")
+      return 1
+    }
     if (flags.jobage !== undefined) {
       const v = parseIntFlag("jobage", flags.jobage)
       if (v === null) return 1
       flags.jobage = String(v)
+    }
+    if (flags["jobage-minutes"] !== undefined) {
+      const v = parseIntFlag("jobage-minutes", flags["jobage-minutes"])
+      if (v === null || v <= 0) return 1
+      flags["jobage-minutes"] = String(v)
     }
     if (flags.page !== undefined) {
       const v = parseIntFlag("page", flags.page)
@@ -101,10 +112,16 @@ async function main(): Promise<number> {
       flags.limit = String(v)
     }
 
+    if (flags.remote !== undefined && (typeof flags.remote !== "string" || !workTypeFlag(flags.remote))) {
+      process.stderr.write(JSON.stringify({ error: "--remote must be remote, hybrid, or onsite", code: "BAD_ARG" }) + "\n")
+      return 1
+    }
+
     const opts: SearchOpts = {
       query: typeof flags.query === "string" ? flags.query : undefined,
       location,
-      jobage: flags.jobage ? parseInt(flags.jobage as string, 10) : 9999,
+      jobage: flags.jobage ? parseInt(flags.jobage as string, 10) : flags["jobage-minutes"] ? undefined : 9999,
+      jobage_minutes: flags["jobage-minutes"] ? parseInt(flags["jobage-minutes"] as string, 10) : undefined,
       remote: typeof flags.remote === "string" ? flags.remote : undefined,
       page: flags.page ? Math.max(1, parseInt(flags.page as string, 10)) : 1,
       limit: flags.limit ? parseInt(flags.limit as string, 10) : undefined,

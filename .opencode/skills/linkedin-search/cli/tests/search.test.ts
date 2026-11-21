@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { runSearch } from "../src/commands/search";
-import { parseJobCards, jobageToTPR, workTypeFlag } from "../src/helpers";
+import { htmlFetch, parseJobCards, parseJobDetail, jobageToTPR, workTypeFlag } from "../src/helpers";
 
 const originalFetch = globalThis.fetch;
 const originalStdoutWrite = process.stdout.write;
@@ -55,6 +55,28 @@ describe("runSearch", () => {
     const cards = parseJobCards(html);
     expect(cards).toHaveLength(0);
   });
+
+  test("hidden and invisible card text is removed without losing visible title", () => {
+    const cards = parseJobCards(searchCard("4426311357", "<span hidden>Hidden label</span>Visible \u200bBackend"));
+    expect(cards.map(card => card.title)).toEqual(["Visible Backend"]);
+  });
+});
+
+test("preserves paragraph and line breaks in job descriptions", () => {
+  const html = '<div class="show-more-less-html__markup"><p>First paragraph</p><p>Second paragraph<br>Next line</p></div>';
+  expect(parseJobDetail(html, "4426311357").description).toBe("First paragraph\nSecond paragraph\nNext line");
+});
+
+test("rejects redirects without following them", async () => {
+  const modes: Array<RequestRedirect | undefined> = [];
+  const result = htmlFetch("https://www.linkedin.com/jobs/", {
+    fetcher: async (_input, init) => {
+      modes.push(init?.redirect);
+      return Response.redirect("https://www.linkedin.com/jobs/view/4426311357");
+    },
+  });
+  await expect(result).rejects.toThrow("LinkedIn redirects are not followed");
+  expect(modes).toEqual(["manual"]);
 });
 
 describe("jobageToTPR", () => {

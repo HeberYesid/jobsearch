@@ -10,6 +10,11 @@ license: MIT
 
 # RemoteOK Search Skill
 
+## Personal use only
+
+Use the public API only for low-volume personal research. Do not use this skill
+for commercial monitoring or bulk collection, and follow RemoteOK's terms.
+
 Search live **remote-first** job listings from the **[RemoteOK](https://remoteok.com)**
 public API — a popular aggregator focused on fully-remote tech roles. No authentication,
 no API key, and **zero runtime dependencies** — it runs with just `bun`.

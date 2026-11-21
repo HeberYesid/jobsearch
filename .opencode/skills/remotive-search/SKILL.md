@@ -10,6 +10,12 @@ license: MIT
 
 # Remotive Search Skill
 
+## Personal use only
+
+Use Remotive's public API only for low-volume personal research. Do not use this
+skill for commercial monitoring or bulk collection, preserve the required
+attribution, and follow Remotive's terms.
+
 Search live remote job listings from the **[Remotive](https://remotive.com)** job
 board — a public API aggregating remote roles from across the web, curated for
 remote / distributed teams. No authentication, no API key, and **zero runtime

@@ -11,6 +11,11 @@ license: MIT
 
 # GetOnBoard Search Skill
 
+## Personal use only
+
+Use the public API only for low-volume personal research. Do not use this skill
+for commercial monitoring or bulk collection, and follow GetOnBoard's terms.
+
 Search live tech job listings from **[GetOnBoard](https://www.getonbrd.com)** —
 the leading tech job platform in Latin America, with a heavy focus on Chile,
 remote roles across the region, and growing coverage in LATAM. No authentication

@@ -2,9 +2,9 @@
 name: job-scraper
 description: >
   Finds new job postings matching your profile via installed portal-search CLIs
-  (LinkedIn, freehire, and any skills added with /add-portal). Deduplicates
-  across runs. Triggers on: job scrape, find jobs, search jobs, new jobs, job
-  search, scrape jobs, /scrape.
+  (LinkedIn, freehire, Indeed, Glassdoor, Google ATS, FlexJobs, and any other
+  documented portal skill). Deduplicates across runs. Triggers on: job scrape,
+  find jobs, search jobs, new jobs, job search, scrape jobs, /scrape.
 license: MIT
 ---
 
@@ -26,6 +26,14 @@ The user triggers this skill by saying things like:
 Optional arguments:
 - A focus area, e.g. "/scrape data science" or "/scrape backend"
 - "broad" to run all search categories, e.g. "/scrape broad"
+- `--query "Bun developer"` to replace the profile keywords for one run
+- `--location "Remote"` or `-l "Remote"` to replace the profile geography
+- `--jobage 7` to replace the recency window for one run
+- `--remote remote|hybrid|onsite` to replace the workplace mode
+- `--portal indeed-search,linkedin-search` to include only selected portals
+- `--exclude glassdoor-search` to skip selected portals
+
+Overrides never modify files under `profile/`.
 
 ## Execution Steps
 
@@ -51,15 +59,16 @@ If this fails (bun not installed), skip to **1c (WebSearch fallback)** for all p
 
 #### 1b. Run CLI tools (primary — run these in parallel where possible)
 
-Discover all installed portal CLI skills by reading every `SKILL.md` found under `.opencode/skills/*/SKILL.md`. Each file documents that portal's exact CLI flags and usage examples. **Use each portal's own documented interface — do not guess flags.** This approach automatically includes any new portals added via `/add-portal` without requiring changes to this file.
+Discover all installed portal CLI skills by reading every portal `SKILL.md` found under `.opencode/skills/*/SKILL.md`. A file is a portal only when it documents a `search` CLI and a `detail` CLI; ignore orchestration, application, and OpenSpec skills. Each portal file documents its exact CLI flags and usage examples. **Use each portal's own documented interface — do not guess flags.** This approach automatically includes new portal skills without a registration list.
 
 For each installed portal skill:
 
 1. Read its `SKILL.md` to find the correct `bun run …` invocation and supported flags.
 2. Translate the query terms from `search-queries.md` into that portal's flag format (e.g. `--query`, `--location`, `--region`, `--remote` — whatever the portal's SKILL.md specifies).
-3. Scope to the last 14 days using the portal's supported recency flag (`--jobage`, etc. — as documented per portal).
-4. Cap results to ~20 per call using the portal's limit flag.
-5. Use `--format json` for machine-readable output.
+3. Apply one-run overrides when provided, otherwise use the profile values.
+4. Scope to the last 14 days using the portal's supported recency flag (`--jobage`, etc. — as documented per portal).
+5. Cap results to ~20 per call using the portal's limit flag.
+6. Use `--format json` for machine-readable output.
 
 Run all portal CLI calls in parallel where possible. Collect all `results` arrays into a single pool for Step 2, keeping each result tagged with its source portal skill (for Step 2 `detail` lookups).
 
@@ -155,3 +164,4 @@ If the user decides to apply to any job, add a row to `job_search_tracker.csv`.
 4. **Only open positions.** Skip postings with expired deadlines or those marked as closed.
 5. **Be efficient with detail fetches.** Don't run `detail` or WebFetch on every search hit — pre-filter by title/snippet, then fetch only promising matches.
 6. **Parallel searches.** Run portal CLI searches in parallel; use WebSearch only for gaps the CLIs don't cover.
+7. **Experimental sources.** Indeed, Glassdoor, Google ATS, and FlexJobs are best-effort public sources. Keep limits low, respect each skill's personal-use warning, and report failures instead of hiding them.

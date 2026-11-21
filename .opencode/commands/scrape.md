@@ -14,6 +14,8 @@ Load the `job-scraper` skill for the orchestration workflow.
 - `$ARGUMENTS` is optional. If provided, it can be:
   - A focus area: `/scrape data science` — prioritizes queries from that category in `profile/search-queries.md`
   - "broad": `/scrape broad` — runs all query categories instead of just the top 3
+  - Common overrides: `/scrape --query "Bun developer" --location "Remote" --jobage 7 --remote remote`
+  - Portal selection: `/scrape --portal linkedin-search,indeed-search --exclude glassdoor-search`
 
 ## Prerequisites
 
@@ -33,10 +35,24 @@ Follow the job-scraper skill's 6-step workflow:
 
 ## Portal Discovery
 
-The scraper discovers installed portals by reading `SKILL.md` files under `.opencode/skills/*/SKILL.md`. Currently installed portals:
+The scraper discovers installed portal skills by reading `SKILL.md` files under
+`.opencode/skills/*/SKILL.md`. A skill is a portal only when it documents both
+`search` and `detail`; orchestration, application, and OpenSpec skills are
+ignored. Currently installed portal skills include:
 
-- **linkedin-search** — LinkedIn public job listings (any country/region, remote). `-l` flag for location, `-q` for keywords.
-- **freehire-search** — freehire.dev aggregator (tech-focused, multi-market). `--region latam` for LatAm, `--country CO` for Colombia, `--remote` for remote.
+- **linkedin-search** — public LinkedIn listings with location, recency, and workplace filters.
+- **freehire-search** — tech-focused aggregator with region, country, seniority, category, and remote facets.
+- **arc-search** — public Arc remote listings.
+- **getonboard-search** — structured GetOnBoard API results for LatAm.
+- **remoteok-search** — public remote listings and tags.
+- **remotive-search** — public remote listings.
+- **indeed-search** — experimental public Indeed listings.
+- **glassdoor-search** — experimental public Glassdoor listings.
+- **google-ats-search** — experimental Google results restricted to Greenhouse, Lever, Workable, and Ashby links.
+- **flexjobs-search** — experimental public FlexJobs listings.
+
+The list is informational. Discovery remains automatic, and a failed portal
+never aborts the other searches.
 
 Read each portal's `SKILL.md` for exact CLI invocation and supported flags. Do not guess flags — use the documented interface.
 

@@ -14,6 +14,12 @@ license: MIT
 
 # freehire Search Skill
 
+## Personal use only
+
+Use the public service only for low-volume personal research. Do not use this
+skill for commercial monitoring or bulk collection, and follow freehire.dev's
+terms. The service may be unavailable or change without notice.
+
 Search live job listings from the **[freehire.dev](https://freehire.dev)** job
 aggregator — an open-source IT job board that normalizes postings from ~50 ATS
 platforms across many countries into one schema. No authentication, no API key,

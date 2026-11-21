@@ -2,8 +2,7 @@ import {
   SEARCH_URL,
   htmlFetch,
   parseJobCards,
-  jobageToTPR,
-  workTypeFlag,
+  buildSearchUrl,
   writeError,
   type JobCard,
 } from "../helpers.js"
@@ -11,23 +10,12 @@ import {
 export interface SearchOpts {
   query?: string
   location: string
-  jobage: number
+  jobage?: number
+  jobage_minutes?: number
   remote?: string
   page: number
   limit?: number
   format: "json" | "table" | "plain"
-}
-
-function buildUrl(opts: SearchOpts): string {
-  const params = new URLSearchParams()
-  if (opts.query) params.set("keywords", opts.query)
-  if (opts.location) params.set("location", opts.location)
-  const tpr = jobageToTPR(opts.jobage)
-  if (tpr) params.set("f_TPR", tpr)
-  const wt = workTypeFlag(opts.remote)
-  if (wt) params.set("f_WT", wt)
-  params.set("start", String((opts.page - 1) * 10))
-  return `${SEARCH_URL}?${params.toString()}`
 }
 
 function renderTable(cards: JobCard[]): string {
@@ -53,7 +41,7 @@ function renderTable(cards: JobCard[]): string {
 
 export async function runSearch(opts: SearchOpts): Promise<number> {
   try {
-    const html = await htmlFetch(buildUrl(opts))
+    const html = await htmlFetch(buildSearchUrl(opts))
     let cards = parseJobCards(html)
     if (opts.limit !== undefined && opts.limit >= 0) cards = cards.slice(0, opts.limit)
 
