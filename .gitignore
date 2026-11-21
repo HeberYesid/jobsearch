@@ -35,6 +35,12 @@ job_scraper/*
 cv/*.pdf
 cover_letters/*.pdf
 
+# Personal tailored source files (keep committed placeholders only)
+cv/main_*.tex
+!cv/main_example.tex
+cover_letters/cover_*.tex
+!cover_letters/cover_example.tex
+
 # Node / Bun
 node_modules/
 bun.lockb
@@ -56,3 +62,9 @@ desktop.ini
 # Temp
 *.tmp
 *.bak
+**/.ruff_cache/
+
+# Local workspace outputs and legacy private tracker
+app/dist/
+app/**/.scratch/
+job_search_tracker.csv
