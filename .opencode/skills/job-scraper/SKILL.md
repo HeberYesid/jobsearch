@@ -115,11 +115,30 @@ For each new job, do a rapid fit check (NOT the full evaluation from `04-job-eva
       "url": "...",
       "first_seen": "YYYY-MM-DD",
       "fit": "high/medium/low",
-      "status": "new/skipped/evaluated/ranked/expired"
+      "status": "new/skipped/evaluated/ranked/expired",
+      "source_portal": "linkedin-search",
+      "sources": ["linkedin-search"],
+      "description": "...",
+      "location": "...",
+      "work_mode": "remote",
+      "salary": "...",
+      "seniority": "...",
+      "employment_type": "...",
+      "tags": ["..."],
+      "posted_at": "YYYY-MM-DD",
+      "fetched_at": "YYYY-MM-DDTHH:mm:ssZ",
+      "apply_url": "...",
+      "raw_url": "..."
     }
   }
 }
 ```
+
+Use the normalized posting URL as the primary key after removing tracking
+parameters and fragments. If the same URL arrives from another portal, keep one
+entry and merge the portal names into `sources`. Preserve existing non-empty
+detail fields when a later result omits them. Unknown values remain `null` or
+empty; never infer or fabricate them.
 
 Future commands (`/rank`, `/outcome`) extend this schema additively: ranked entries also carry `rank_score` (0–100), `rank_verdict` (fit band), and `rank_date`. Do not drop these fields when re-writing entries.
 
@@ -155,6 +174,18 @@ If the user picks a number, invoke the **job-application-assistant** skill workf
 ### Step 6: Update Tracker (Optional)
 
 If the user decides to apply to any job, add a row to `job_search_tracker.csv`.
+
+## Export
+
+When the user asks to export results, load the `export-jobs` command. It runs:
+
+```bash
+bun run .opencode/skills/job-scraper/cli/src/cli.ts export
+```
+
+The command exports the accumulated history to a timestamped `.xlsx` file under
+`job_scraper/exports/`. It supports `--fit`, `--status`, `--source`, `--since`,
+`--out`, and `--state` filters and never changes scraper state.
 
 ## Important Rules
 
