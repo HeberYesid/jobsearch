@@ -9,6 +9,29 @@ Search for job postings matching your profile. This is step 2 of the workflow (/
 
 Load the `job-scraper` skill for the orchestration workflow.
 
+## Personal workspace route (current initiative)
+
+Use the running loopback service, never a separate database writer or the legacy
+network commands below. From the repository root:
+
+```powershell
+bun app/src/cli.ts search backend
+```
+
+The default port is 3210 (`JOBSEARCH_PORT` may select another local port).
+If unavailable, report that the candidate must start `app/` and stop acquisition;
+do not fall back to direct CLI scraping or browser/session scraping.
+Remotive, RemoteOK and We Work Remotely are admitted feeds. LinkedIn and Indeed
+are conditional public-page adapters: select them explicitly, provide a
+location, and pass the app's low-volume opt-in confirmation. Shared cache,
+per-attempt budgets and source outcomes belong to the server. Return the actual
+run ID and source outcomes. New records are `not_evaluated`; a title/snippet
+cannot assign a fit tier. Review requirements through the app before recommending.
+
+The remaining workflow is historical compatibility reference and is not the
+execution path for this initiative. Installed legacy portals are not implicitly
+admitted or enabled by discovery. Tracker rows do not prove completed submission.
+
 ## Arguments
 
 - `$ARGUMENTS` is optional. If provided, it can be:

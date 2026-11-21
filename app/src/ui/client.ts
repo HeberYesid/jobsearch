@@ -1,0 +1,594 @@
+import type { Job } from "../domain/jobs";
+import type { Application, ApplicationEvent } from "../domain/applications";
+import type { Contact, Profile } from "../domain/profile";
+import type { Packet, NotesPreview } from "../services/assistant-packets";
+import type { ImportPreview } from "../services/imports";
+import type { SourceImportPreview } from "../services/source-imports";
+import type { Evaluation } from "../domain/matching";
+import type { SearchRun } from "../services/search";
+import type { Schedule } from "../services/schedules";
+import type { Artifact } from "../services/documents";
+import type { RenderReport } from "../services/pdf";
+import { initializeTheme } from "./theme";
+
+initializeTheme();
+
+const root = document.querySelector<HTMLElement>("#content")!;
+const status = document.querySelector<HTMLElement>("#status")!;
+const title = document.querySelector<HTMLElement>("#page-title")!;
+const navPaths: Record<string, string> = {
+  jobs: "M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5",
+  search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
+  applications: "M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v3h4v-3",
+  profile: "M20 21v-2a8 8 0 0 0-16 0v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
+  outcomes: "M4 20h17 M7 16v-5 M12 16V4 M17 16V8",
+  tools: "M12 3v12 M8 11l4 4 4-4 M4 16v5h16v-5",
+};
+document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(node => {
+  const host = node.querySelector(".nav-symbol"), path = navPaths[node.dataset.view!]; if (!host || !path) return;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), drawing = document.createElementNS(svg.namespaceURI, "path");
+  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.6"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); drawing.setAttribute("d", path); svg.append(drawing); host.replaceChildren(svg);
+});
+let profiles: Profile[] = [];
+const labels: Record<string, string> = { preparing: "En preparación", saved: "Guardada", ready_for_review: "Lista para revisar", ready_to_submit: "Lista para enviar", submitted: "Enviada", interview: "Entrevista", offer: "Oferta", rejected: "Rechazada", withdrawn: "Retirada", closed_without_submission: "Cerrada sin envío", note: "Nota", next_action: "Siguiente paso", download: "Descarga local", open_link: "Enlace abierto", reply: "Respuesta recibida", interview_round: "Ronda de entrevista", declared: "Declarada", artifact_observed: "Artefacto observado", run_observed: "Ejecución observada", conflicted: "Con evidencia contradictoria", unresolved: "Sin resolver" };
+const label = (value: string) => labels[value] ?? value;
+const displayTime = (value: string | null) => value ? new Date(value).toLocaleString("es-CO", { timeZone: "America/Bogota" }) : "Sin definir";
+async function api<T>(path: string, body?: unknown): Promise<T> {
+  const response = await fetch(`/api/${path}`, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(body) });
+  const value = await response.json();
+  if (!response.ok) throw new Error(value.error?.message ?? "No se pudo completar la acción.");
+  return value as T;
+}
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node;
+}
+function button(text: string, action: () => unknown) {
+  const node = el("button", text); node.type = "button";
+  node.addEventListener("click", () => { void busy(node, action); }); return node;
+}
+function organizeSearchForm(f: HTMLFormElement) {
+  const advanced = el("div"), sources = el("fieldset"), preferences = el("fieldset");
+  sources.append(el("legend", "Fuentes de búsqueda"));
+  preferences.append(el("legend", "Permisos de consulta"));
+  for (const node of Array.from(f.querySelectorAll<HTMLElement>(":scope > .field"))) {
+    const name = node.querySelector<HTMLInputElement | HTMLSelectElement>("input, select")?.name;
+    if (name && !["keywords", "location", "remote"].includes(name)) advanced.append(node);
+  }
+  for (const node of Array.from(f.querySelectorAll<HTMLElement>(":scope > .check"))) {
+    const name = node.querySelector<HTMLInputElement>("input")?.name;
+    (name === "source" ? sources : preferences).append(node);
+  }
+  const submit = f.lastElementChild;
+  f.insertBefore(sources, submit);
+  f.insertBefore(disclosure("Opciones avanzadas", advanced), submit);
+  f.insertBefore(preferences, submit);
+}
+async function busy(node: HTMLButtonElement, action: () => unknown) {
+  node.disabled = true; status.textContent = "";
+  try { await action(); } catch (error) { status.textContent = error instanceof Error ? error.message : "No se pudo completar la acción."; }
+  finally { node.disabled = false; }
+}
+function form(name: string, submitLabel: string, submit: (data: FormData) => Promise<unknown>) {
+  const f = el("form"); f.method = "post"; f.action = "/api/"; f.setAttribute("aria-label", name);
+  const send = el("button", submitLabel); send.type = "submit";
+  f.addEventListener("submit", e => { e.preventDefault(); void busy(send, () => submit(new FormData(f))); });
+  f.append(send); return f;
+}
+function field(f: HTMLElement, name: string, caption: string, kind: "text" | "url" | "textarea" | "datetime-local" = "text", required = false, initial = "") {
+  const wrapper = el("div", undefined, "field");
+  const control = kind === "textarea" ? el("textarea") : el("input");
+  if (control instanceof HTMLInputElement) control.type = kind === "textarea" ? "text" : kind;
+  control.id = `field-${crypto.randomUUID()}`; control.name = name; control.required = required; control.value = initial;
+  control.maxLength = kind === "textarea" ? 100_000 : 4000;
+  if (kind === "textarea") (control as HTMLTextAreaElement).rows = 5;
+  const l = el("label", caption + (required ? " (obligatorio)" : "")); l.htmlFor = control.id;
+  wrapper.append(l, control); f.insertBefore(wrapper, f.lastElementChild); return control;
+}
+function select(f: HTMLElement, name: string, caption: string, choices: [string, string][]) {
+  const wrapper = el("div", undefined, "field"), l = el("label", caption), control = el("select");
+  control.id = `select-${crypto.randomUUID()}`; control.name = name; l.htmlFor = control.id;
+  for (const [value, text] of choices) { const option = el("option", text); option.value = value; control.append(option); }
+  wrapper.append(l, control); f.insertBefore(wrapper, f.lastElementChild); return control;
+}
+function checkbox(f: HTMLElement, name: string, caption: string, required = false) {
+  const wrapper = el("div", undefined, "check"), input = el("input"), l = el("label", caption);
+  input.type = "checkbox"; input.id = `check-${crypto.randomUUID()}`; input.name = name; input.required = required; l.htmlFor = input.id;
+  wrapper.append(input, l); f.insertBefore(wrapper, f.lastElementChild); return input;
+}
+function disclosure(caption: string, ...contents: Node[]) { const d = el("details"), s = el("summary", caption); d.append(s, ...contents); return d; }
+function jsonView(value: unknown) { return el("pre", JSON.stringify(value, null, 2), "source"); }
+function badge(text: string, tier?: string) {
+  const node = el("span", text, "job-state"); if (tier) node.dataset.tier = tier; return node;
+}
+function jobListFocus() {
+  const layout = document.querySelector<HTMLElement>(".split");
+  layout?.classList.remove("has-selection");
+  document.querySelector<HTMLButtonElement>(".job-row[aria-current]")?.focus();
+}
+function download(name: string, content: string, mime = "application/json") {
+  const url = URL.createObjectURL(new Blob([content], { type: mime })); const a = el("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function anchor(url: string, text: string) { const a = el("a", text); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; }
+async function loadProfiles() { profiles = (await api<{ items: Profile[] }>("profile/versions")).items; }
+
+async function jobs(page = 0) {
+  root.replaceChildren();
+  const f = form("Guardar una vacante", "Guardar vacante", async data => {
+    const j = await api<Job>("jobs", Object.fromEntries(data)); await jobs(); await jobDetail(j.id); status.textContent = "Vacante guardada con su texto original.";
+  });
+  field(f, "title", "Cargo", "text", true); field(f, "company", "Empresa"); field(f, "url", "Enlace de origen", "url");
+  field(f, "text", "Texto completo de la vacante", "textarea", true);
+  select(f, "language", "Idioma de la publicación", [["es", "Español"], ["en", "English"]]);
+  field(f, "location", "Ubicación indicada"); field(f, "salary", "Salario tal como aparece");
+  const capture = disclosure("Guardar una vacante", el("p", "Pega la publicación original. Los datos que no aparezcan quedarán sin conocer.", "muted"), f); capture.className = "job-capture";
+  capture.hidden = true;
+  const toolbar = el("div", undefined, "jobs-toolbar"), add = button("Guardar vacante", () => {
+    capture.hidden = !capture.hidden; capture.open = !capture.hidden; add.setAttribute("aria-expanded", String(!capture.hidden));
+    if (!capture.hidden) f.querySelector<HTMLInputElement>("input")?.focus();
+  });
+  capture.id = "job-capture"; add.className = "primary"; add.setAttribute("aria-controls", capture.id); add.setAttribute("aria-expanded", "false");
+  toolbar.append(el("p", "Revisa oportunidades. Decide tu siguiente paso."), add); root.append(toolbar, capture);
+  const layout = el("div", undefined, "split"), listPanel = el("section", undefined, "job-list"), list = el("ul", undefined, "records"), detail = el("section"); detail.id = "job-detail";
+  list.setAttribute("role", "list");
+  const { items, total } = await api<{ items: (Job & { current_evaluation: { tier: string } | null })[]; total: number }>(`jobs?limit=100&offset=${page * 100}`);
+  listPanel.append(el("h2", `${total} ${total === 1 ? "oportunidad guardada" : "oportunidades guardadas"}`, "list-heading"), list);
+  if (!items.length) list.append(el("li", "Todavía no hay vacantes. Guarda una publicación o busca oportunidades para comenzar.", "empty-list"));
+  for (const job of items) {
+    const item = el("li"), row = button("", () => jobDetail(job.id)); row.className = "job-row"; row.dataset.jobId = job.id;
+    row.append(el("span", job.title, "job-row-title"), el("span", job.company ?? "Empresa sin indicar", "job-row-company"), el("span", job.location ?? "Ubicación sin indicar", "job-row-meta"), badge(job.canonical_id ? "Publicación vinculada" : job.current_evaluation ? tierLabels[job.current_evaluation.tier] ?? job.current_evaluation.tier : "Sin evaluar", job.current_evaluation?.tier));
+    item.append(row); list.append(item);
+  }
+  if (page > 0) { const previous = el("li"); previous.append(button("Página anterior de vacantes", () => jobs(page - 1))); list.append(previous); }
+  if (total > (page + 1) * 100) { const next = el("li"); next.append(button("Siguiente página de vacantes", () => jobs(page + 1))); list.append(next); }
+  detail.className = "detail-empty";
+  detail.append(el("span", "↗", "empty-mark"), el("h2", "Una oportunidad a la vez"), el("p", "Selecciona una vacante para leer la publicación, contrastar los requisitos y preparar tu siguiente paso."));
+  detail.querySelector(".empty-mark")?.setAttribute("aria-hidden", "true");
+  layout.append(listPanel, detail); root.append(layout);
+}
+async function jobDetail(jobId: string) {
+  const { job, observations } = await api<{ job: Job; observations: Job[] }>(`jobs/${jobId}`);
+  const panel = document.querySelector<HTMLElement>("#job-detail")!; panel.classList.remove("detail-empty");
+  document.querySelector(".split")?.classList.add("has-selection");
+  document.querySelectorAll<HTMLButtonElement>(".job-row").forEach(row => { if (row.dataset.jobId === jobId) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current"); });
+  const back = button("Volver a las vacantes", jobListFocus); back.className = "back-to-list";
+  const heading = el("h2", job.title); heading.tabIndex = -1;
+  panel.replaceChildren(back, heading, el("p", job.company ?? "Empresa sin indicar", "job-company"));
+  const facts = el("dl", undefined, "job-facts");
+  for (const [name, value] of [["Ubicación", job.location ?? "Sin indicar"], ["Salario", job.salary ?? "Sin indicar"], ["Publicación", job.posted_at ?? "Fecha desconocida"], ["Fuente", job.source]]) {
+    const entry = el("div"); entry.append(el("dt", name), el("dd", value)); facts.append(entry);
+  }
+  panel.append(facts, el("p", `Capturada: ${displayTime(job.captured_at)}. Disponibilidad: ${job.verification === "observed_in_source" ? "observada en el feed, sin verificación del empleador" : "sin verificar"}.`, "job-provenance"));
+  if (job.source === "remotive") panel.append(el("p", "Fuente: Remotive. Su API publica las vacantes con un retraso de 24 horas."));
+  if (job.source === "remoteok") panel.append(el("p", "Fuente: Remote OK. El enlace original y el enlace de postulación se conservan por separado."));
+  const actions = el("div", undefined, "detail-actions"), prepare = button("Preparar postulación", async () => { await api("applications", { vacancy_id: job.id }); await show("applications"); status.textContent = "Preparación registrada. El envío sigue pendiente."; }); prepare.className = "primary";
+  actions.append(prepare);
+  if (job.url) actions.append(anchor(job.url, "Publicación original"));
+  if (job.apply_url && job.apply_url !== job.url) actions.append(anchor(job.apply_url, "Enlace de postulación"));
+  const publication = el("pre", job.text, "source"); publication.lang = job.language;
+  panel.append(actions, el("h3", "Publicación"), publication);
+  heading.focus({ preventScroll: true });
+  if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
+  if (job.language_status === "pending_review") {
+    const language = form("Confirmar idioma de la publicación", "Confirmar idioma", async d => { await api(`jobs/${job.id}/language-review`, { language: String(d.get("language")) }); await jobDetail(job.id); status.textContent = "Idioma confirmado con una nueva captura fechada."; });
+    select(language, "language", "Idioma de esta publicación", [["", "Elige el idioma después de leerla"], ["es", "Español"], ["en", "English"]]).required = true;
+    panel.append(el("p", "El idioma del feed aún no está revisado. Confírmalo antes de preparar un paquete o documento.", "notice"), language);
+  }
+  panel.append(disclosure(`Historial de capturas (${observations.length})`, ...observations.map(o => el("pre", `${displayTime(o.captured_at)}\n${o.text}`, "source"))));
+  const notes = await api<{ notes: string; accepted_at: string; operation: string; stale: boolean }[]>(`jobs/${job.id}/reviewed-notes`);
+  if (notes.length) panel.append(disclosure(`Notas del asistente aceptadas (${notes.length})`, ...notes.toReversed().map(note => {
+    const entry = el("section"); entry.append(el("h3", note.operation === "interview_prep" ? "Preparación de entrevista" : "Notas de revisión"), el("p", `Aceptadas: ${displayTime(note.accepted_at)}.`));
+    if (note.stale) entry.append(el("p", "Estas notas usan fuentes anteriores o evidencia que requiere revisión. Revisa el perfil y la vacante actuales antes de utilizarlas.", "notice"));
+    entry.append(el("pre", note.notes, "source")); return entry;
+  })));
+  const candidates = (await api<{ items: Job[] }>("jobs?limit=100")).items.filter(j => j.id !== job.id);
+  const duplicates = form("Decidir sobre duplicados", "Guardar decisión de duplicado", async d => { await api(`jobs/${job.id}/duplicate-decisions`, { secondary_id: String(d.get("secondary_id")), action: String(d.get("action")), reason: String(d.get("reason")), confirmed: d.has("confirmed") }); await jobs(); await jobDetail(job.id); status.textContent = "Decisión guardada conservando capturas y postulaciones."; });
+  select(duplicates, "secondary_id", "Otra vacante a revisar", [["", "Elige la otra publicación"], ...candidates.map(j => [j.id, `${j.title} (${j.source})`] as [string, string])]).required = true;
+  select(duplicates, "action", "Decisión", [["merge", "Representan la misma vacante: vincular"], ["unmerge", "Son vacantes distintas: separar un vínculo existente"]]);
+  field(duplicates, "reason", "Evidencia o motivo de la decisión", "textarea", true); checkbox(duplicates, "confirmed", "Revisé ambas publicaciones y confirmo esta decisión.", true);
+  panel.append(disclosure("Revisar un posible duplicado", duplicates));
+  if (job.canonical_id) panel.append(el("p", "Esta publicación está vinculada como alias a otra vacante. Las postulaciones se comparten en ese grupo."), button("Abrir vacante principal", () => jobDetail(String(job.canonical_id))));
+  await loadProfiles();
+  const p = profiles.at(-1);
+  if (p) { panel.append(await comparisonForm(p, job)); if (job.language_status !== "pending_review") panel.append(packetForm(p, job)); } else panel.append(el("p", "Añade una versión de tu perfil para comparar requisitos o preparar un paquete para el asistente."));
+}
+const tierLabels: Record<string, string> = { recommended: "Recomendada según los requisitos revisados", needs_information: "Falta información", blocked: "Condición obligatoria incompatible", stretch: "Oportunidad con brechas conocidas", low_fit: "Ajuste bajo" };
+const outcomeLabels: Record<string, string> = { supported: "Sustentado", partially_supported: "Sustentado parcialmente", gap_confirmed: "Brecha confirmada", unknown: "Desconocido", conflicted: "Contradictorio", not_applicable: "No aplica" };
+async function comparisonForm(p: Profile, job: Job) {
+  const box = el("section"), output = el("div"), rows: { prefix: string; group: HTMLFieldSetElement }[] = [];
+  box.append(el("h3", "Comparar requisitos con tu evidencia"), el("p", "Registra cada condición de la publicación. Revisa los requisitos obligatorios y señala lo que falta por confirmar; el sistema conserva esta evaluación y sus fuentes."));
+  const render = (evaluation: Evaluation) => {
+    output.replaceChildren(el("h4", tierLabels[evaluation.tier] ?? evaluation.tier));
+    if (evaluation.stale) output.append(el("p", "Esta evaluación usa datos anteriores. Reevalúa con la versión actual.", "notice"));
+    const c = evaluation.coverage;
+    const quality = form("Valorar utilidad de la recomendación", "Guardar valoración", async d => { await api(`evaluations/${evaluation.id}/quality-reviews`, Object.fromEntries(d)); status.textContent = "Valoración guardada junto a esta versión de evaluación."; });
+    select(quality, "label", "¿Qué tan útil es esta oportunidad para ti?", [["unknown", "Todavía no sé"], ["relevant_and_actionable", "Relevante y puedo avanzar"], ["relevant_not_actionable", "Relevante, pero no puedo avanzar ahora"], ["not_relevant", "No es relevante"]]); field(quality, "rationale", "Motivo de tu valoración", "textarea", true); output.append(disclosure("Valorar esta recomendación", quality));
+    output.append(el("p", `Requisitos obligatorios sustentados: ${c.supported_mandatory}/${c.applicable_mandatory}. Requisitos evaluados: ${c.evaluated}/${c.total}.`));
+    for (const r of evaluation.results) {
+      const row = el("section"); row.append(el("h4", r.text), el("p", outcomeLabels[r.outcome] ?? r.outcome), el("p", r.rationale));
+      row.append(el("p", `Ubicación en la publicación: ${r.locator}. Evidencia: ${r.evidence_locators.join("; ") || "Pendiente"}.`));
+      if (!r.drafting_eligible && r.claim_id) row.append(el("p", "Esta afirmación no está disponible para redactar en el idioma de la vacante."));
+      output.append(row);
+    }
+    const decision = form("Registrar decisión propia", "Guardar mi decisión", async d => { await api(`evaluations/${evaluation.id}/overrides`, Object.fromEntries(d)); status.textContent = "Decisión guardada junto al resultado original."; });
+    select(decision, "tier", "Tu decisión de ajuste", Object.entries(tierLabels)); field(decision, "rationale", "Por qué tomas esta decisión", "textarea", true);
+    output.append(disclosure("Registrar mi criterio sin reemplazar la evaluación", decision), button("Exportar evaluación", () => download(`evaluation-${evaluation.id}.json`, JSON.stringify(evaluation, null, 2))));
+  };
+  const f = form("Revisar requisitos de la vacante", "Evaluar requisitos revisados", async data => {
+    const requirements = rows.map(({ prefix }) => {
+      const get = (key: string) => String(data.get(`${prefix}-${key}`) ?? "");
+      const interpretation: Record<string, unknown> = {};
+      if (get("countries")) interpretation.allowed_countries = get("countries").split(",").map(s => s.trim());
+      if (get("cefr")) interpretation.minimum_cefr = get("cefr");
+      if (get("modality")) interpretation.modality = get("modality");
+      if (get("years")) interpretation.minimum_years = Number(get("years"));
+      return { id: prefix, text: get("text"), locator: get("locator"), category: get("category"), priority: get("priority"), outcome: get("outcome"), claim_id: get("claim") || null, rationale: get("rationale"), interpretation, hard_blocker: data.has(`${prefix}-hard`) };
+    });
+    const result = await api<Evaluation>("evaluations", { profile_version: p.id, vacancy_id: job.id, requirements,
+      inventory_reviewed: data.has("reviewed"), inventory_complete_asserted: data.has("complete"), role_aligned: data.has("aligned") });
+    render(result); status.textContent = "Evaluación guardada con sus versiones y evidencias.";
+  });
+  f.insertBefore(button("Añadir requisito", () => {
+    const prefix = `r${rows.length}-${crypto.randomUUID()}`, group = el("fieldset"); group.append(el("legend", "Requisito de la publicación"));
+    const remove = button("Quitar este requisito", () => { const index = rows.findIndex(r => r.prefix === prefix); if (index >= 0) rows.splice(index, 1); group.remove(); }); group.append(remove);
+    const add = (name: string, caption: string, kind: "text" | "textarea" = "text", required = false) => field(group, `${prefix}-${name}`, caption, kind, required);
+    add("text", "Texto exacto del requisito", "textarea", true); add("locator", "Párrafo o ubicación en la publicación", "text", true);
+    select(group, `${prefix}-category`, "Categoría", [["skill", "Habilidad"], ["professional_experience", "Experiencia profesional"], ["project_experience", "Experiencia en proyectos"], ["education", "Formación o condición de estudiante"], ["working_language", "Idioma de trabajo"], ["location", "Residencia o ubicación"], ["modality", "Modalidad"], ["hours", "Horario"], ["compensation", "Salario"], ["authorization", "Autorización para trabajar"], ["deadline", "Fecha límite"], ["other", "Otra condición"]]);
+    select(group, `${prefix}-priority`, "Prioridad indicada", [["required", "Obligatorio"], ["preferred", "Deseable"], ["unclear", "Sin aclarar"]]);
+    select(group, `${prefix}-outcome`, "Resultado propuesto de la comparación", [["unknown", "Desconocido"], ...Object.entries(outcomeLabels).filter(([key]) => key !== "unknown")]);
+    select(group, `${prefix}-claim`, "Afirmación del perfil que lo sustenta", [["", "Sin afirmación disponible"], ...p.claims.map(c => [c.id, c.variants.es ?? c.variants.en ?? c.id] as [string, string])]);
+    add("rationale", "Justificación y alcance de la evidencia", "textarea", true);
+    add("countries", "Países permitidos, separados por comas (solo si se indican)");
+    select(group, `${prefix}-cefr`, "Nivel mínimo de idioma, si se indica", [["", "No indicado"], ...["A1", "A2", "B1", "B2", "C1", "C2"].map(s => [s, s] as [string, string])]);
+    select(group, `${prefix}-modality`, "Modalidad explícita", [["", "Sin aclarar"], ["remote", "Remota"], ["onsite_cucuta", "Presencial en Cúcuta"], ["onsite_elsewhere", "Presencial en otra ciudad"], ["hybrid", "Híbrida"]]);
+    add("years", "Años profesionales mínimos, si se indican"); checkbox(group, `${prefix}-hard`, "Es una exclusión obligatoria y he confirmado la incompatibilidad.");
+    rows.push({ prefix, group }); f.insertBefore(group, f.lastElementChild);
+  }), f.lastElementChild);
+  checkbox(f, "reviewed", "Revisé cada requisito y su interpretación."); checkbox(f, "complete", "Revisé la publicación completa e incluí todas las condiciones obligatorias relevantes."); checkbox(f, "aligned", "El cargo corresponde a mis objetivos confirmados.");
+  box.append(disclosure("Preparar comparación requisito por requisito", f), output);
+  const history = await api<Evaluation[]>(`evaluations?vacancy_id=${job.id}`);
+  if (history.length) { render(history.at(-1)!); box.append(disclosure("Versiones de evaluación", ...history.map(e => button(`${displayTime(e.created_at)}: ${tierLabels[e.tier]}${e.stale ? " (anterior)" : ""}`, () => render(e))))); }
+  return box;
+}
+function packetForm(p: Profile, job: Job) {
+  const box = el("section"), output = el("div"); box.append(el("h3", "Revisar con el asistente"));
+  const f = form("Elegir afirmaciones para el asistente", "Vista previa del paquete", async data => {
+    const selected = data.getAll("claim").map(String);
+    const packet = await api<Packet>("assistant-packets", { profile_version: p.id, vacancy_id: job.id, language: job.language, operation: String(data.get("operation")), claim_ids: selected });
+    output.replaceChildren(jsonView(packet));
+    output.append(button("Exportar paquete JSON", () => download(`packet-${packet.id}.json`, JSON.stringify(packet, null, 2))));
+    const notes = form("Revisar respuesta del asistente", "Ver propuesta de notas", async d => {
+      const response = JSON.parse(String(d.get("response")));
+      if (response.operation === "requirement_review") {
+        const preview = await api<{ id: string; requirements: Evaluation["results"] }>("assistant-imports/requirements/preview", response);
+        const review = el("section"); review.append(jsonView(preview.requirements), button("Aceptar inventario propuesto para revisión", async () => {
+          await api("assistant-imports/requirements/accept", { preview_id: preview.id, accepted: true });
+          const evaluate = form("Revisar inventario propuesto antes de decidir", "Evaluar inventario revisado", async data => {
+            const result = await api<Evaluation>("evaluations", { profile_version: p.id, vacancy_id: job.id, requirements: preview.requirements, inventory_reviewed: data.has("reviewed"), inventory_complete_asserted: data.has("complete"), role_aligned: data.has("aligned") });
+            review.append(jsonView(result)); status.textContent = "Evaluación guardada. Puedes verla en la comparación de la vacante.";
+          });
+          checkbox(evaluate, "reviewed", "Revisé los resultados y sus evidencias."); checkbox(evaluate, "complete", "Leí toda la publicación y el inventario cubre sus condiciones obligatorias relevantes."); checkbox(evaluate, "aligned", "El cargo corresponde a mis objetivos confirmados."); review.append(evaluate);
+        })); output.append(review); return;
+      }
+      const preview = await api<NotesPreview>("assistant-imports/preview", response);
+      const review = el("div"); review.append(el("pre", preview.notes, "source"), button("Aceptar estas notas", async () => { await api("assistant-imports/accept", { preview_id: preview.id, accepted: true }); await jobDetail(job.id); status.textContent = "Notas aceptadas. Puedes volver a leerlas en «Notas del asistente aceptadas»."; })); output.append(review);
+    });
+    field(notes, "response", "Respuesta JSON del asistente", "textarea", true); output.append(notes);
+  });
+  select(f, "operation", "Qué quieres preparar", [["review_notes", "Revisar la oportunidad"], ["requirement_review", "Proponer requisitos y comparación con evidencia"], ["interview_prep", "Preparar una entrevista con historias sustentadas"]]);
+  for (const c of p.claims) {
+    const available = p.approved && c.status === "confirmed" && !["conflicted", "unresolved"].includes(c.evidence_status) && c.contribution && c.context !== "unknown" && c.approved_languages.includes(job.language) && c.variants[job.language] && c.evidence_ids.length && c.evidence_ids.every(eid => p.evidence.some(e => e.id === eid && e.availability === "retained"));
+    if (available) { const cb = checkbox(f, "claim", c.variants[job.language]!); cb.value = c.id; }
+    else f.insertBefore(el("p", `${c.variants[job.language] ?? c.id}: pendiente de aprobación, evidencia o redacción en este idioma.`, "muted"), f.lastElementChild);
+  }
+  box.append(el("p", "Selecciona qué evidencia compartirás y revisa el JSON antes de exportar. La conexión con el asistente es manual."), f, output); return box;
+}
+
+async function profile() {
+  root.replaceChildren(); await loadProfiles();
+  root.append(el("p", "Cada cambio crea una versión. Las fuentes anteriores se conservan y leerlas no confirma sus afirmaciones."));
+  root.append(el("p", "Conciliación de fuentes: el perfil y el CV declaran aislamiento Docker de Code Duel, pero el código público revisado ejecutaba Python en el host; esa afirmación sigue sin resolver. El CV describe un backend Django/DRF de Aula AlDía que aún necesita evidencia autorizada. El perfil dice inglés conversacional y el CV declara B1; confirma el nivel sin equipararlos automáticamente. Las consultas anteriores incluyen puestos Middle y DevOps; la prioridad confirmada de esta búsqueda es backend, prácticas y junior. Las fuentes originales se conservan.", "notice"));
+  const contact = await api<Contact | null>("contact");
+  const contactForm = form("Datos de contacto para documentos", "Guardar contacto aprobado", async d => {
+    await api("contact", { ...Object.fromEntries(d), approved: d.has("approved"), links: String(d.get("links")).split(/\r?\n/).map(s => s.trim()).filter(Boolean) });
+    await profile(); status.textContent = "Contacto guardado por separado. Podrás elegir incluirlo en cada documento.";
+  });
+  field(contactForm, "name", "Nombre para los documentos", "text", true, contact?.name ?? "");
+  field(contactForm, "email", "Correo de contacto", "text", false, contact?.email ?? "");
+  field(contactForm, "phone", "Teléfono", "text", false, contact?.phone ?? "");
+  field(contactForm, "location", "Ciudad o ubicación para mostrar", "text", false, contact?.location ?? "");
+  field(contactForm, "links", "Enlaces de portafolio, uno por línea", "textarea", false, contact?.links.join("\n") ?? "");
+  checkbox(contactForm, "approved", "Apruebo guardar estos datos de contacto para seleccionarlos en mis documentos.", true);
+  root.append(disclosure("Datos de contacto (separados de la evidencia)", contactForm));
+  const sources = el("div");
+  root.append(button("Revisar archivos existentes del perfil", async () => {
+    const files = await api<{ name: string; contents: string; hash: string }[]>("profile/sources");
+    sources.replaceChildren(...files.map(f => disclosure(f.name, el("p", `Huella: ${f.hash}`), el("pre", f.contents, "source"))));
+  }), sources);
+  const latest = profiles.at(-1);
+  let editing: string | null = null;
+  if (latest) {
+    root.append(el("h2", "Versión actual"), el("p", `${displayTime(latest.created_at)} · ${latest.approved ? "Aprobación registrada" : "Borrador"}`));
+    const list = el("ul");
+    for (const c of latest.claims) {
+      const item = el("li", `${c.variants.es ?? c.variants.en ?? c.id} — ${label(c.evidence_status)}; ${c.status === "confirmed" ? "confirmada" : c.status === "withdrawn" ? "retirada" : "sin confirmar"}. ${c.caveats}`);
+      item.append(button("Corregir esta afirmación", () => {
+        editing = c.id; const e = latest.evidence.find(e => c.evidence_ids.includes(e.id));
+        const values = { category: c.category, es: c.variants.es ?? "", en: c.variants.en ?? "", context: c.context, contribution: c.contribution,
+          reference: e?.reference ?? "", locator: e?.locator ?? "", excerpt: e?.excerpt ?? "", evidence_status: c.evidence_status, caveats: c.caveats,
+          cefr: c.facts?.cefr ?? "", professional_years: c.facts?.professional_years === undefined ? "" : String(c.facts.professional_years) };
+        for (const [name, value] of Object.entries(values)) { const control = f.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; control.value = value; }
+        (f.elements.namedItem("retain") as HTMLInputElement).checked = e?.retain_approved ?? false;
+        (f.elements.namedItem("confirmed") as HTMLInputElement).checked = false;
+        f.closest("details")!.open = true; f.scrollIntoView({ block: "start" }); (f.elements.namedItem("es") as HTMLTextAreaElement).focus();
+        status.textContent = "La corrección creará una versión nueva. Revisa y aprueba la redacción antes de guardar.";
+      }), button("Retirar esta afirmación", async () => {
+        await api("profile/versions", { ...latest, claims: latest.claims.map(other => other.id === c.id ? { ...other, status: "withdrawn" } : other), source_summary: "Candidate withdrew a claim; prior versions retained" }); await profile(); status.textContent = "Afirmación retirada en una versión nueva; el historial se conserva.";
+      })); list.append(item);
+    }
+    root.append(list, disclosure("Evidencia y versiones anteriores", ...profiles.toReversed().map(p => jsonView(p))));
+  }
+  const f = form("Añadir afirmación con evidencia", "Guardar nueva versión del perfil", async data => {
+    const claimId = editing ?? crypto.randomUUID(), evidenceId = crypto.randomUUID();
+    const es = String(data.get("es") ?? ""), en = String(data.get("en") ?? ""), confirmed = data.has("confirmed");
+    const evidence = { id: evidenceId, kind: "candidate_review", reference: String(data.get("reference")), locator: String(data.get("locator")), excerpt: String(data.get("excerpt")), retain_approved: data.has("retain") };
+    const claim = { id: claimId, category: String(data.get("category")), context: String(data.get("context")), contribution: String(data.get("contribution")), status: confirmed ? "confirmed" : "draft", evidence_status: String(data.get("evidence_status")), evidence_ids: [evidenceId], caveats: String(data.get("caveats")), variants: { ...(es ? { es } : {}), ...(en ? { en } : {}) }, approved_languages: confirmed ? [es && "es", en && "en"].filter(Boolean) : [] };
+    const cefr = String(data.get("cefr") ?? ""), years = String(data.get("professional_years") ?? "");
+    const facts = { ...(cefr ? { cefr } : {}), ...(years ? { professional_years: Number(years) } : {}) };
+    await api("profile/versions", { approved: confirmed, source_summary: String(data.get("reference")), preferences: latest?.preferences ?? { residence: "Colombia", city: "Cúcuta", target: "backend", accepted_modalities: ["remote", "onsite_cucuta"] }, claims: [...(latest?.claims ?? []).filter(c => c.id !== editing), { ...claim, facts }], evidence: [...(latest?.evidence ?? []), evidence] });
+    await profile(); status.textContent = "Nueva versión guardada. Las fuentes originales siguen intactas.";
+  });
+  select(f, "category", "Tipo de afirmación", [["skill", "Habilidad"], ["project", "Proyecto"], ["education", "Formación o matrícula"], ["authorization", "Autorización o convenio confirmado"], ["language", "Idioma"], ["experience", "Experiencia"], ["preference", "Preferencia o condición"]]);
+  field(f, "es", "Redacción en español", "textarea"); field(f, "en", "Redacción en inglés, si existe una versión sustentada", "textarea");
+  select(f, "context", "Contexto", [["unknown", "Por confirmar"], ["academic", "Académico"], ["personal", "Personal"], ["professional", "Profesional"], ["collaborative", "Colaborativo"]]);
+  field(f, "contribution", "Tu contribución concreta", "textarea", true);
+  select(f, "cefr", "Nivel de idioma confirmado, si corresponde", [["", "Sin dato confirmado"], ...["A1", "A2", "B1", "B2", "C1", "C2"].map(s => [s, s] as [string, string])]);
+  field(f, "professional_years", "Años profesionales sustentados, si corresponde");
+  field(f, "reference", "Documento o fuente", "text", true); field(f, "locator", "Párrafo, archivo, commit o respuesta fechada", "text", true);
+  field(f, "excerpt", "Extracto mínimo de evidencia", "textarea", true);
+  select(f, "evidence_status", "Qué se ha comprobado", ["declared", "artifact_observed", "run_observed", "conflicted", "unresolved"].map(s => [s, label(s)]));
+  field(f, "caveats", "Límites, discrepancias o puntos por confirmar", "textarea");
+  checkbox(f, "retain", "Autorizo conservar este extracto en el almacenamiento privado local.");
+  checkbox(f, "confirmed", "Confirmo mi contribución y apruebo las redacciones introducidas. Las discrepancias siguen señaladas.");
+  root.append(disclosure("Añadir una afirmación y su evidencia", f));
+}
+
+async function applications(page = 0) {
+  await loadProfiles();
+  root.replaceChildren(el("p", "Prepara, registra avances y define tu siguiente paso. Solo registra un envío cuando realmente se haya completado."));
+  const { items, total } = await api<{ items: Application[]; total: number }>(`applications?limit=100&offset=${page * 100}`);
+  if (!items.length) root.append(el("p", "Todavía no hay postulaciones. Elige «Preparar postulación» desde una vacante."));
+  for (const a of items.toReversed()) {
+    const [{ job }, detail] = await Promise.all([api<{ job: Job }>(`jobs/${a.vacancy_id}`), api<{ timeline: ApplicationEvent[] }>(`applications/${a.id}`)]);
+    const panel = el("section", undefined, "application"); panel.append(el("h2", job.title), el("p", job.company ?? "Empresa sin indicar", "muted"), el("p", label(a.stage), "stage"), el("p", `Siguiente paso: ${a.next_action ?? "Sin definir"}. Fecha: ${displayTime(a.due_at)}`));
+    const contents = el("div");
+    const summaryNodes = Array.from(panel.childNodes);
+    const timeline = el("ol"); for (const e of detail.timeline) timeline.append(el("li", `${displayTime(e.occurred_at)} · ${label(e.type)}: ${e.notes}`)); panel.append(disclosure("Historial", timeline));
+    const corrected = new Set(detail.timeline.filter(e => e.type === "correction").map(e => e.corrects_event_id));
+    const correction = form("Corregir un evento registrado por error", "Registrar corrección", async d => { await api(`applications/${a.id}/events`, { type: "correction", key: crypto.randomUUID(), corrects_event_id: String(d.get("target")), notes: String(d.get("notes")), occurred_at: new Date(String(d.get("occurred_at"))).toISOString() }); await applications(); status.textContent = "Corrección añadida al historial. El evento original se conserva."; });
+    select(correction, "target", "Evento registrado por error", [["", "Elige un evento"], ...detail.timeline.filter(e => e.type !== "correction" && !corrected.has(e.id)).map(e => [e.id, `${displayTime(e.occurred_at)}: ${label(e.type)}`] as [string, string])]).required = true;
+    field(correction, "notes", "Motivo de la corrección", "textarea", true); field(correction, "occurred_at", "Cuándo confirmaste la corrección", "datetime-local", true); panel.append(disclosure("Corregir un registro sin borrar su historial", correction));
+    const p = profiles.at(-1);
+    if (p) panel.append(await documentView(p, job, a));
+    const next = form("Siguiente paso", "Guardar siguiente paso", async d => { const due = String(d.get("due_at") ?? ""); await api(`applications/${a.id}/events`, { type: "next_action", key: crypto.randomUUID(), notes: String(d.get("notes")), ...(due ? { due_at: new Date(due).toISOString() } : {}) }); await applications(); status.textContent = "Siguiente paso guardado."; });
+    field(next, "notes", "Qué harás después", "text", true, a.next_action ?? ""); field(next, "due_at", "Fecha y hora local", "datetime-local"); panel.append(next);
+    const eventForm = form("Registrar avance", "Guardar avance", async d => { const occurred = String(d.get("occurred_at") ?? ""); await api(`applications/${a.id}/events`, { type: String(d.get("type")), key: crypto.randomUUID(), notes: String(d.get("notes")), ...(occurred ? { occurred_at: new Date(occurred).toISOString() } : {}) }); await applications(); status.textContent = "Avance registrado."; });
+    select(eventForm, "type", "Tipo de avance", ["note", "ready_for_review", "ready_to_submit", "reply", "interview", "interview_round", "offer", "rejected", "withdrawn", "closed_without_submission"].map(s => [s, label(s)]));
+    field(eventForm, "notes", "Motivo o detalle", "textarea", true); field(eventForm, "occurred_at", "Cuándo ocurrió (obligatorio para resultados)", "datetime-local"); panel.append(disclosure("Registrar un avance o resultado", eventForm));
+    if (!["submitted", "interview", "offer", "rejected", "withdrawn", "closed_without_submission"].includes(a.stage)) {
+      const sent = form("Confirmar envío completado", "Registrar envío completado", async d => { await api(`applications/${a.id}/events`, { type: "submitted", key: crypto.randomUUID(), artifact_ids: d.getAll("artifact_id").map(String), asserted_completed: d.has("completed"), occurred_at: new Date(String(d.get("occurred_at"))).toISOString(), notes: String(d.get("notes")) }); await applications(); status.textContent = "Envío registrado según tu confirmación."; });
+      for (const artifact of await api<Artifact[]>(`artifacts?application_id=${a.id}`)) if (artifact.kind !== "interview_notes") { const choice = checkbox(sent, "artifact_id", `Usé este documento: ${artifact.kind}, versión ${artifact.version}`); choice.value = artifact.id; }
+      field(sent, "occurred_at", "Fecha y hora del envío", "datetime-local", true); field(sent, "notes", "Método y referencia del envío", "textarea", true); checkbox(sent, "completed", "Confirmo que completé el envío al empleador.", true); panel.append(disclosure("Ya completé el envío", sent));
+    }
+    for (const child of Array.from(panel.childNodes)) if (!summaryNodes.includes(child)) contents.append(child);
+    panel.append(disclosure("Documentos, historial y avances", contents)); root.append(panel);
+  }
+  if (page > 0) root.append(button("Página anterior de postulaciones", () => applications(page - 1)));
+  if (total > (page + 1) * 100) root.append(button("Siguiente página de postulaciones", () => applications(page + 1)));
+}
+
+async function tools() {
+  root.replaceChildren(el("p", "Importa con vista previa. Los archivos originales no se modifican."));
+  const sourceOutput = el("div"), sourceForm = form("Importar una alerta u oferta", "Previsualizar oferta", async d => {
+    const captured = String(d.get("captured_at") ?? "");
+    const input = { source_id: String(d.get("source_id")), format: String(d.get("format")), content: String(d.get("content")), ...(d.get("original_url") ? { original_url: String(d.get("original_url")) } : {}), ...(captured ? { captured_at: new Date(captured).toISOString() } : {}) };
+    const preview = await api<SourceImportPreview>("source-imports/preview", input);
+    const accept = form("Confirmar importación asistida", "Guardar oferta importada", async confirmation => {
+      await api("source-imports/commit", { preview_id: preview.id, input_hash: preview.input_hash, accepted: confirmation.has("accepted") });
+      sourceOutput.replaceChildren(el("p", "Oferta importada. La fuente original y cualquier enlace ATS relacionado quedaron separados para revisión."));
+    });
+    checkbox(accept, "accepted", preview.requires_confirmation ? `Confirma los campos faltantes: ${preview.confirmation_required.join(", ")}.` : "Revisé los campos detectados y acepto guardar esta observación.", true);
+    sourceOutput.replaceChildren(el("h2", "Vista previa de oferta importada"), jsonView(preview.detected), ...preview.warnings.map(w => el("p", w)), preview.possible_duplicates.length ? el("p", `Posibles duplicados para revisar: ${preview.possible_duplicates.join(", ")}.`) : el("p", "No se detectaron duplicados fuertes."), accept);
+  });
+  field(sourceForm, "source_id", "Fuente de la alerta u oferta", "text", true, "linkedin-alert");
+  select(sourceForm, "format", "Formato", [["eml", "Correo .eml"], ["html", "HTML guardado"], ["text", "Texto pegado"], ["url", "Enlace"], ["json", "JSON"]]);
+  field(sourceForm, "original_url", "Enlace original (opcional)", "url");
+  field(sourceForm, "captured_at", "Fecha de captura (opcional)", "datetime-local");
+  field(sourceForm, "content", "Contenido exportado o pegado", "textarea", true);
+  const output = el("div"), f = form("Importar historial", "Ver importación propuesta", async d => {
+    const preview = await api<ImportPreview>("imports/preview", Object.fromEntries(d));
+    const review = form("Aceptar importación", "Aceptar importación", async accepted => {
+      const classifications = preview.kind === "tracker" ? preview.rows.map((_, i) => String(accepted.get(`row-${i}`))) : undefined;
+      await api("imports/commit", { preview_id: preview.id, input_hash: preview.input_hash, accepted: accepted.has("accepted"), classifications });
+      output.replaceChildren(el("p", "Importación completada. Revisa las vacantes guardadas."));
+    });
+    output.replaceChildren(el("h2", "Revisión de la importación"), ...preview.warnings.map(s => el("p", s)), jsonView(preview.rows));
+    if (preview.kind === "tracker") preview.rows.forEach((r, i) => select(review, `row-${i}`, `${String(r.title)}: cómo interpretar esta fila`, [["", "Elige una clasificación"], ["saved", "Solo guardada"], ["preparing", "En preparación"], ["skip", "No importar"]]).required = true);
+    checkbox(review, "accepted", "Revisé la propuesta y acepto la importación.", true); output.append(review);
+  });
+  select(f, "kind", "Formato", [["seen_jobs", "seen_jobs.json"], ["tracker", "Tracker CSV (encabezado title obligatorio)"]]); field(f, "source", "Nombre de la fuente", "text", true);
+  const content = field(f, "contents", "Contenido del archivo", "textarea", true);
+  const fileLabel = el("label", "Cargar un archivo local"), file = el("input"); file.type = "file"; file.accept = ".json,.csv"; file.id = "import-file"; fileLabel.htmlFor = file.id;
+  file.addEventListener("change", () => { const chosen = file.files?.[0]; if (!chosen) return; if (chosen.size > 800_000) { status.textContent = "El archivo supera el límite de 800 KB."; return; } void chosen.text().then(s => { content.value = s; const source = f.elements.namedItem("source") as HTMLInputElement; source.value = chosen.name; }); });
+  f.prepend(fileLabel, file); root.append(disclosure("Importar una alerta o una oferta sin iniciar sesión", el("p", "Procesa un archivo .eml, HTML, texto, enlace o JSON guardado localmente. No se usan cookies, credenciales ni automatización de la cuenta."), sourceForm, sourceOutput), f, output, el("h2", "Respaldo local"), el("p", "El respaldo incluye SQLite y los extractos retenidos. La comprobación restaura una copia temporal separada y compara sus huellas."));
+  root.append(button("Crear respaldo privado", async () => { const backup = await api<{ id: string }>("backups", {}); await tools(); status.textContent = `Respaldo creado: ${backup.id}`; }));
+  for (const backup of await api<{ id: string }[]>("backups")) {
+    const row = el("p", backup.id); row.append(button("Comprobar copia restaurada", async () => { const report = await api(`backups/${backup.id}/verify`, {}); row.append(jsonView(report)); })); root.append(row);
+  }
+}
+
+async function search() {
+  const sourceStatus = await api<{ admitted: (Record<string, any> & { id: string; name?: string; state?: string; mode?: string; reviewed_at?: string; policy_url?: string; attribution?: string; schedulable?: boolean; user_action_required?: boolean; blocked_pending_review?: { reason?: string } | null; last_snapshot?: { fetched_at?: string } | null })[]; disabled: { id: string; reason?: string }[] }>("sources");
+  root.replaceChildren(el("p", "Busca en feeds públicos admitidos o selecciona LinkedIn/Indeed como fuentes condicionales. Se conserva la caché y se respetan los límites de cada fuente; los resultados necesitan revisión antes de recomendarse."));
+  const output = el("div"), f = form("Buscar oportunidades públicas", "Buscar oportunidades", async data => {
+    const selected = data.getAll("source").map(String), keywords = String(data.get("keywords")).split(",").map(s => s.trim()).filter(Boolean);
+    output.replaceChildren(el("p", "Consultando las fuentes elegidas…"));
+    const age = String(data.get("jobage") ?? "").trim(), minutes = String(data.get("jobage_minutes") ?? "").trim();
+    const run = await api<SearchRun>("search-runs", { sources: selected, keywords,
+      ...(String(data.get("location") ?? "").trim() ? { location: String(data.get("location")).trim() } : {}),
+      ...(age ? { jobage: Number(age) } : {}), ...(minutes ? { jobage_minutes: Number(minutes) } : {}),
+      ...(String(data.get("remote") ?? "") ? { remote: String(data.get("remote")) } : {}),
+      page: Number(data.get("page") || 1), limit: Number(data.get("limit") || 20), include_details: data.has("include_details"), opt_in: data.has("opt_in") });
+    renderRun(output, run); status.textContent = "Consulta terminada. Revisa el resultado de cada fuente.";
+  });
+  field(f, "keywords", "Términos de backend, separados por comas", "text", true, "backend");
+  field(f, "location", "Ubicación para LinkedIn/Indeed (por ejemplo Remote)", "text", false, "Remote");
+  field(f, "jobage", "Antigüedad máxima en días (opcional)");
+  field(f, "jobage_minutes", "Antigüedad máxima en minutos (opcional; excluye días)");
+  select(f, "remote", "Modalidad (opcional)", [["", "Todas"], ["remote", "Remoto"], ["hybrid", "Híbrido"], ["onsite", "Presencial"]]);
+  field(f, "page", "Página", "text", true, "1"); field(f, "limit", "Máximo de resultados", "text", true, "20");
+  field(f, "preset_name", "Nombre para guardar estos criterios (opcional)");
+  for (const source of sourceStatus.admitted) {
+    const cb = checkbox(f, "source", source.name ?? source.id); cb.value = source.id; cb.checked = source.schedulable !== false;
+    if (source.state === "blocked" || source.user_action_required) cb.checked = false;
+  }
+  checkbox(f, "include_details", "Cargar detalle de los primeros resultados (usa peticiones adicionales limitadas).");
+  checkbox(f, "opt_in", "Confirmo el uso experimental de fuentes condicionales en páginas públicas, de bajo volumen y sin cuenta, cookies ni envío de postulaciones.");
+  organizeSearchForm(f);
+  root.append(f, output, await scheduleView());
+  const save = button("Guardar estos criterios", async () => { const data = new FormData(f); await api("search-presets", { name: String(data.get("preset_name")), sources: data.getAll("source").map(String), keywords: String(data.get("keywords")).split(",").map(s => s.trim()).filter(Boolean) }); await search(); status.textContent = "Criterios guardados sin cambiar tu perfil."; }); f.insertBefore(save, f.lastElementChild);
+  for (const preset of await api<{ id: string; name: string; keywords: string[] }[]>("search-presets")) root.append(button(`Buscar con criterios: ${preset.name}`, async () => { const run = await api<SearchRun>("search-runs", { preset_id: preset.id }); renderRun(output, run); }));
+  root.append(disclosure("Fuentes y límites de consulta", ...sourceStatus.admitted.map(s => {
+    const section = el("section");
+    const state = String(s.state ?? (s.enabled ? "admitted" : "blocked"));
+    const reason = s.blocked_pending_review ? ` Bloqueada para nuevos intentos: ${String(s.blocked_pending_review.reason ?? "requiere revisión de política")}.` : s.user_action_required ? " Requiere una importación o autorización del usuario." : "";
+    const cacheAge = s.last_snapshot?.fetched_at ? `${Math.max(0, Math.round((Date.now() - Date.parse(s.last_snapshot.fetched_at)) / 3_600_000))} h` : "sin caché";
+    const budget = Number(s.request_budget?.daily_attempts ?? 4);
+    section.append(el("h3", String(s.name ?? s.id)), el("p", `Método: ${String(s.mode ?? "desconocido")}. Estado: ${state}. Última revisión: ${String(s.reviewed_at ?? "sin fecha")}. Edad de caché: ${cacheAge}.${reason}`), el("p", `Caché y espera elegidas: 6 horas. Máximo local: ${budget} intentos en 24 horas. Cada petición y cada fallo consumen un intento.`));
+    if (s.policy_url) section.append(anchor(String(s.policy_url), "Consultar política de la fuente"));
+    section.append(jsonView({ attribution: s.attribution, last_attempt: s.last_attempt, last_snapshot: s.last_snapshot })); return section;
+  }), el("p", `Sin automatización admitida: ${sourceStatus.disabled.map(s => s.id).join(", ")}. Puedes pegar sus vacantes manualmente.`)));
+  const history = await api<SearchRun[]>("search-runs");
+  root.append(disclosure("Historial de búsquedas", ...history.toReversed().map(r => {
+    const section = el("section"); renderRun(section, r); return section;
+  })));
+}
+function renderRun(output: HTMLElement, run: SearchRun) {
+  const names: Record<string, string> = { success: "Consulta completada", success_empty: "Consulta correcta, sin resultados para estos términos", partial: "Consulta parcial", failed: "La consulta no se completó", blocked: "Acceso bloqueado", requires_user_action: "Requiere importación o autorización", deferred_quota: "En espera por límite o pausa de la fuente", canceled: "Consulta cancelada", interrupted: "Interrumpida al cerrar el servicio" };
+  output.replaceChildren(el("h3", names[run.status] ?? run.status), el("p", displayTime(run.started_at)));
+  for (const s of run.sources) output.append(el("p", `${s.source}: ${names[s.status] ?? s.status}. Resultados: ${s.count}. ${s.from_cache ? "Desde caché." : ""} ${s.fetched_at ? `Observados: ${displayTime(s.fetched_at)}.` : ""} ${s.next_allowed_at ? `Próxima consulta permitida: ${displayTime(s.next_allowed_at)}.` : ""} ${s.code ?? ""}`));
+  if (run.vacancy_ids.length) output.append(button("Revisar vacantes guardadas", () => show("jobs")));
+  if (!["success", "success_empty"].includes(run.status)) output.append(el("p", "Un fallo de consulta no indica que no existan vacantes. Las vacantes anteriores se conservan."));
+}
+
+async function documentView(p: Profile, job: Job, a: Application) {
+  const panel = el("section"), previewOutput = el("div"), contact = await api<Contact | null>("contact");
+  const evaluations = (await api<Evaluation[]>(`evaluations?vacancy_id=${job.id}`)).filter(e => !e.stale && e.profile_version === p.id);
+  const readiness = await api<{ checks: { name: string; status: string }[]; text_ready: boolean; pdf_ready: boolean }>(`applications/${a.id}/readiness`);
+  const names: Record<string, string> = { cv_selected: "CV seleccionado", sources_current: "Perfil y vacante actuales", claims_eligible: "Afirmaciones sustentadas", file_intact: "Archivo íntegro", contact_selected: "Contacto seleccionado", content_review: "Contenido aprobado", pdf_compile: "PDF compilado", pdf_extraction: "Texto extraíble", pdf_content: "Contenido conservado", pdf_page_budget: "Cantidad de páginas", pdf_visual_review: "Páginas revisadas" };
+  const checklist = el("ul"); for (const check of readiness.checks) checklist.append(el("li", `${names[check.name] ?? check.name}: ${check.status === "passed" ? "Comprobado" : "Pendiente o requiere revisión"}`));
+  panel.append(disclosure("Lista de preparación del último CV", checklist, el("p", "Revisa además los documentos que pide el empleador. Esta lista no confirma un envío.")));
+  async function preview(input: unknown) {
+    const result = await api<{ content: string; input_hash: string; previous_version: number | null; keyword_coverage: { numerator: number; denominator: number; items: unknown[] }; changes: { added_claim_ids: string[]; removed_claim_ids: string[] } }>("artifacts/preview", input);
+    const changes = (ids: string[]) => ids.map(id => p.claims.find(c => c.id === id)?.variants[job.language] ?? "Afirmación de una versión anterior").join("; ") || "Ninguna";
+    const accept = form("Aceptar versión de documento", "Guardar esta versión", async d => { if (!d.has("accepted")) return; await api("artifacts", { ...input as object, preview_hash: result.input_hash }); await applications(); status.textContent = "Versión guardada para revisar el contenido y su formato."; });
+    checkbox(accept, "accepted", "Revisé el texto y los cambios y quiero guardar esta versión.", true);
+    previewOutput.replaceChildren(el("h4", "Vista previa antes de guardar"), el("pre", result.content, "source"), el("p", `Añadidas o cambiadas: ${changes(result.changes.added_claim_ids)}. Retiradas: ${changes(result.changes.removed_claim_ids)}.`), el("p", `Términos seleccionados presentes y sustentados: ${result.keyword_coverage.numerator}/${result.keyword_coverage.denominator}. Es una comprobación literal, no una puntuación ATS. Los términos ausentes no se insertan.`), disclosure("Detalle de términos y brechas", jsonView(result.keyword_coverage.items)), accept);
+  }
+  const docs = form("Preparar documento de contenido aprobado", "Revisar borrador antes de guardar", async d => {
+    const blocks = d.getAll("claim").map(cid => { const c = p.claims.find(c => c.id === cid)!; return { claim_id: c.id, text: c.variants[job.language] }; });
+    await preview({ application_id: a.id, profile_version: p.id, kind: String(d.get("kind")), language: job.language, blocks, ...(d.get("evaluation_id") ? { evaluation_id: String(d.get("evaluation_id")) } : {}), keywords: String(d.get("keywords") ?? "").split(/\r?\n/).map(s => s.trim()).filter(Boolean), ...(d.has("contact") && contact ? { contact_id: contact.id } : {}) });
+  });
+  select(docs, "kind", "Contenido que prepararás", [["cv", "Contenido para CV"], ["cover_letter", "Contenido para carta"], ["interview_notes", "Historias para entrevista"]]);
+  if (contact) checkbox(docs, "contact", "Incluir los datos de contacto que aprobé en Mi perfil.");
+  select(docs, "evaluation_id", "Evaluación para comprobar términos (opcional)", [["", "Sin comprobación de términos"], ...evaluations.toReversed().map(e => [e.id, `${displayTime(e.created_at)}: ${tierLabels[e.tier]}`] as [string, string])]);
+  field(docs, "keywords", "Términos exactos de los requisitos, uno por línea (opcional)", "textarea");
+  for (const c of p.claims.filter(c => c.variants[job.language] && c.approved_languages.includes(job.language) && c.status === "confirmed")) { const cb = checkbox(docs, "claim", c.variants[job.language]!); cb.value = c.id; }
+  const imported = form("Revisar borrador estructurado", "Validar borrador importado", async d => { const input = JSON.parse(String(d.get("proposal"))); if (!input || input.application_id !== a.id) throw new Error("El borrador debe corresponder a esta postulación."); await preview(input); });
+  field(imported, "proposal", "Borrador JSON con application_id, profile_version, kind, language y blocks (claim_id, text)", "textarea", true);
+  panel.append(disclosure("Preparar contenido con afirmaciones aprobadas", el("p", "Esta ruta crea texto revisable con contexto y evidencia. Para cambiar una afirmación, aprueba antes su nueva redacción en Mi perfil."), docs, disclosure("Importar propuesta estructurada para revisión", imported), previewOutput));
+  for (const artifact of await api<Artifact[]>(`artifacts?application_id=${a.id}`)) {
+    const response = await fetch(`/api/artifacts/${artifact.id}/content`); if (!response.ok) throw new Error("No se pudo leer el documento."); const content = await response.text();
+    const artifactPanel = disclosure(`Contenido ${artifact.kind}, versión ${artifact.version}`, el("pre", content, "source"),
+      button("Exportar texto Markdown", () => download(`document-${a.id}-v${artifact.version}.md`, content, "text/markdown")),
+      button("Aprobar contenido de esta versión", async () => { await api(`artifacts/${artifact.id}/review`, { accepted: true }); await applications(); status.textContent = "Revisión de contenido registrada. El envío y la revisión visual siguen pendientes."; }),
+      button("Compilar PDF de contenido aprobado", async () => { const report = await api<RenderReport>(`artifacts/${artifact.id}/renders`, {}); await applications(); status.textContent = report.compile === "passed" ? "PDF compilado. Abre su versión para revisar el texto y las páginas." : "No se completó el PDF. El contenido de texto sigue disponible; revisa el estado de las herramientas."; }));
+    const reviewOutput = el("div"), reviewForm = form("Importar revisión de este documento", "Revisar propuesta del revisor", async d => {
+      const response = JSON.parse(String(d.get("response"))); if (!response || response.artifact_id !== artifact.id) throw new Error("La respuesta debe corresponder a esta versión de documento.");
+      const proposal = await api<{ id: string; notes: string; preview: { content: string; changes: unknown } }>("document-reviews/preview", response);
+      const accept = form("Aceptar revisión de documento", "Guardar propuesta como nueva versión", async d => { await api("document-reviews/accept", { preview_id: proposal.id, accepted: d.has("accepted") }); await applications(); status.textContent = "Propuesta guardada en otra versión. Revisa y aprueba su contenido antes de compilarla."; });
+      checkbox(accept, "accepted", "Leí los comentarios y el texto propuesto y acepto guardar otra versión.", true);
+      reviewOutput.replaceChildren(el("p", proposal.notes), el("pre", proposal.preview.content, "source"), disclosure("Cambios propuestos", jsonView(proposal.preview.changes)), accept);
+    });
+    field(reviewForm, "response", "Respuesta JSON del revisor vinculada a este paquete", "textarea", true);
+    const packetOutput = el("div");
+    artifactPanel.append(disclosure("Revisar esta versión con un asistente", el("p", "El paquete omite contactos y fija las fuentes y el documento. El revisor puede proponer cambios; la redacción nueva necesita aprobación previa en Mi perfil."),
+      button("Preparar paquete de revisión de documento", async () => { const packet = await api<{ id: string }>(`artifacts/${artifact.id}/reviewer-packet`, {}); packetOutput.replaceChildren(jsonView(packet), button("Exportar paquete para el revisor", () => download(`document-review-${packet.id}.json`, JSON.stringify(packet, null, 2)))); }), packetOutput, reviewForm, reviewOutput));
+    for (const report of await api<RenderReport[]>(`artifacts/${artifact.id}/renders`)) {
+      const state = (s: string) => ({ passed: "Correcta", failed: "Falló", not_run: "Sin ejecutar", degraded: "Limitada" })[s] ?? s;
+      const checked = el("section"); checked.append(el("p", `Compilación: ${state(report.compile)}. Extracción: ${state(report.extraction)}. Lectura del contenido: ${state(report.content_readback)}. Revisión visual automática: sin ejecutar.`));
+      if (Array.isArray(report.visual_reviews) && report.visual_reviews.length) checked.append(el("p", `Inspecciones visuales registradas para este PDF: ${report.visual_reviews.length}. La lista de preparación usa estas revisiones, separadas de la compilación.`));
+      if (report.page_count) checked.append(el("p", `Páginas: ${report.page_count}/${report.page_budget}. ${report.within_page_budget ? "Dentro del objetivo de extensión." : "Revisa la extensión antes de usarlo."}`));
+      if (report.keyword_coverage) checked.append(disclosure("Cobertura literal de términos del PDF", jsonView(report.keyword_coverage)));
+      if (report.compile === "passed") {
+        checked.append(anchor(`/api/renders/${report.id}/pdf`, "Abrir PDF para revisar páginas"));
+        const visual = form("Registrar inspección visual de este PDF", "Registrar revisión visual", async d => { await api(`renders/${report.id}/visual-review`, { inspected: d.has("inspected"), page_count: Number(d.get("pages")), notes: String(d.get("notes")) }); await applications(); status.textContent = "Inspección visual registrada para esta versión exacta de PDF."; });
+        field(visual, "pages", "Cantidad de páginas que revisaste", "text", true); field(visual, "notes", "Observaciones de diseño y legibilidad", "textarea"); checkbox(visual, "inspected", "Abrí este PDF y revisé todas sus páginas.", true); checked.append(visual);
+      } else if (report.code) checked.append(el("p", report.code));
+      artifactPanel.append(checked);
+    }
+    panel.append(artifactPanel);
+  }
+  return panel;
+}
+async function scheduleView() {
+  const sourceStatus = await api<{ admitted: { id: string; name?: string; schedulable?: boolean; state?: string }[] }>("sources");
+  const panel = el("section"), scheduler = form("Configurar búsqueda local periódica", "Guardar programación", async d => {
+    await api("schedules", { sources: d.getAll("source").map(String), keywords: String(d.get("keywords")).split(",").map(s => s.trim()).filter(Boolean), frequency_hours: Number(d.get("frequency")), enabled: d.has("enabled") });
+    await search(); status.textContent = "Programación guardada con la frecuencia y activación elegidas.";
+  });
+  field(scheduler, "keywords", "Términos de la búsqueda periódica", "text", true, "backend");
+  select(scheduler, "frequency", "Frecuencia que eliges", [["", "Elige una frecuencia"], ["6", "Cada 6 horas"], ["12", "Cada 12 horas"], ["24", "Cada 24 horas"]]).required = true;
+  for (const source of sourceStatus.admitted.filter(source => source.schedulable !== false)) { const cb = checkbox(scheduler, "source", source.name ?? source.id); cb.value = source.id; cb.checked = true; }
+  checkbox(scheduler, "enabled", "Activar esta búsqueda periódica mientras el PC y la aplicación estén encendidos.");
+  panel.append(disclosure("Programar búsquedas locales (desactivado inicialmente)", el("p", "No se instala un servicio ni una tarea de Windows. Al volver a iniciar, los intervalos perdidos se agrupan en una sola consulta permitida."), scheduler));
+  for (const s of await api<Schedule[]>("schedules")) {
+    const row = el("section"); row.append(el("p", `${s.enabled ? "Activada" : "Desactivada"}: cada ${s.frequency_hours} horas, ${s.keywords.join(", ")}. Próxima: ${displayTime(s.next_due_at)}. Intervalos perdidos: ${s.missed_intervals}. Último resultado: ${s.last_outcome ?? "Sin ejecutar"}.`),
+      button(s.enabled ? "Desactivar búsqueda periódica" : "Activar frecuencia guardada", async () => { await api("schedules", { ...s, enabled: !s.enabled }); await search(); status.textContent = "Estado de programación actualizado."; })); panel.append(row);
+  }
+  return panel;
+}
+async function outcomeView() {
+  root.replaceChildren(el("p", "Los resultados se calculan a partir de envíos y respuestas que hayas registrado. Los borradores se mantienen fuera del denominador de envíos."));
+  const output = el("div"), f = form("Elegir ventana del informe", "Actualizar informe", async d => { await render(Number(d.get("maturity")), String(d.get("from")), String(d.get("to"))); });
+  field(f, "from", "Envíos desde (opcional)", "datetime-local"); field(f, "to", "Envíos hasta (opcional)", "datetime-local");
+  field(f, "maturity", "Días para distinguir una postulación reciente (criterio de reporte)", "text", true, "14"); root.append(f, output);
+  async function render(days: number, from = "", to = "") {
+    const query = new URLSearchParams({ maturity_days: String(days) }); if (from) query.set("from", new Date(from).toISOString()); if (to) query.set("to", new Date(to).toISOString());
+    type Group = { key: string; submitted: number; replied: number; interviewed: number; offered: number; response_rate: { numerator: number; denominator: number; percent: number | null } };
+    const report = await api<{ counts: Record<string, number>; as_of: string; maturity_days: number; response_rate: { numerator: number; denominator: number; percent: number | null }; pending_recent: number; submitted: unknown[]; by_source: Group[]; by_role: Group[]; by_language: Group[]; by_document_version: Group[] }>(`outcomes?${query}`);
+    const names: Record<string, string> = { discovered: "Vacantes guardadas", reviewed: "Evaluaciones valoradas", saved: "Postulaciones guardadas", preparing: "En preparación", submitted: "Enviadas en el periodo", replied: "Con respuesta registrada", interviewed: "Postulaciones con entrevista", interview_rounds: "Rondas de entrevista", offered: "Con oferta", rejected: "Con rechazo registrado" };
+    const table = el("table"), caption = el("caption", "Estado y resultados registrados"); table.append(caption);
+    const body = el("tbody"); for (const [key, value] of Object.entries(report.counts)) { const row = el("tr"), heading = el("th", names[key] ?? key); heading.scope = "row"; row.append(heading, el("td", String(value))); body.append(row); } table.append(body);
+    output.replaceChildren(el("h2", "Resultados registrados"), el("p", `Observados hasta ${displayTime(report.as_of)}. Cohorte de envíos: ${from || "sin inicio limitado"} a ${to || "la fecha de observación"}. Ventana elegida: ${report.maturity_days} días.`), table,
+      el("p", `Respuestas: ${report.response_rate.numerator}/${report.response_rate.denominator}${report.response_rate.percent === null ? ". Muestra sin envíos registrados." : ` (${report.response_rate.percent.toFixed(1)}%).`}`),
+      el("p", `Envíos recientes pendientes: ${report.pending_recent}. El silencio no se interpreta como rechazo.`),
+      el("p", "Las vacantes y preparaciones son conteos actuales. Los documentos enviados solo se vinculan cuando los seleccionas al registrar un envío; sin selección, quedan sin conocer. Los grupos por documento pueden solaparse. Estos conteos no demuestran que la herramienta haya causado más entrevistas."),
+      disclosure("Detalle de la muestra", jsonView(report.submitted)), button("Exportar informe JSON", () => download("outcomes.json", JSON.stringify(report, null, 2))), anchor("/api/report?format=html", "Abrir informe HTML local"));
+    for (const [caption, rows] of [["Por fuente", report.by_source], ["Por cargo", report.by_role], ["Por idioma", report.by_language], ["Por versión declarada en el envío", report.by_document_version]] as [string, Group[]][]) {
+      const table = el("table"); table.append(el("caption", caption)); const head = el("tr"); for (const name of ["Grupo", "Envíos", "Respuestas", "Entrevistas", "Ofertas"]) { const cell = el("th", name); cell.scope = "col"; head.append(cell); } const thead = el("thead"); thead.append(head); table.append(thead);
+      const body = el("tbody"); for (const row of rows) { const tr = el("tr"); for (const value of [row.key === "not_recorded" ? "Versión sin registrar" : row.key, row.submitted, `${row.replied}/${row.submitted}`, row.interviewed, row.offered]) tr.append(el("td", String(value))); body.append(tr); } table.append(body); output.append(disclosure(caption, ...(rows.length ? [table] : [el("p", "Todavía no hay envíos registrados en esta cohorte.")])));
+    }
+    const quality = await api<{ labeled_evaluations: number; unknown_labels: number; recommended_false_positive_rate: { numerator: number; denominator: number }; missing_fact_rate: { numerator: number; denominator: number }; duplicate_decisions: unknown; sources: unknown[] }>("quality");
+    output.append(disclosure("Calidad de las recomendaciones y fuentes", el("p", `Evaluaciones valoradas por ti: ${quality.labeled_evaluations}; sin juicio confirmado: ${quality.unknown_labels}. Recomendaciones que marcaste como no relevantes: ${quality.recommended_false_positive_rate.numerator}/${quality.recommended_false_positive_rate.denominator}. Requisitos con información desconocida o contradictoria: ${quality.missing_fact_rate.numerator}/${quality.missing_fact_rate.denominator}.`), el("p", "Estas valoraciones describen tu utilidad percibida. No son una medida de precisión independiente ni de probabilidad de contratación. Los requisitos usan la última evaluación guardada de cada vacante, que puede necesitar actualización."), jsonView({ duplicates: quality.duplicate_decisions, sources: quality.sources }), button("Exportar informe de calidad", () => download("quality.json", JSON.stringify(quality, null, 2)))));
+  }
+  await render(14);
+}
+async function show(view: string) {
+  const views: Record<string, [string, () => Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
+  const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;
+  document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  root.dataset.view = view; status.textContent = ""; root.setAttribute("aria-busy", "true");
+  try { await selected[1](); title.focus({ preventScroll: true }); } finally { root.removeAttribute("aria-busy"); }
+}
+document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach(b => b.addEventListener("click", () => { void busy(b, () => show(b.dataset.view!)); }));
+void show("jobs").catch(error => { status.textContent = error.message; });

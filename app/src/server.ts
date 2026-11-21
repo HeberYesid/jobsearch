@@ -1,0 +1,57 @@
+import index from "./ui/index.html";
+import { defaultDataDir } from "./config";
+import { Store } from "./storage/database";
+import { Workspace } from "./services/workspace";
+import { route } from "./http/routes";
+import { SearchCoordinator } from "./services/search";
+import { Schedules } from "./services/schedules";
+import type { Transport } from "./acquisition/http";
+
+export function startServer(options: { dataDir?: string; port?: number; fallbackOnOccupied?: boolean; sourceTransport?: Transport } = {}) {
+  const preferredPort = options.port ?? 3210;
+  if (!Number.isInteger(preferredPort) || preferredPort < 0 || preferredPort > 65535) throw new Error("JOBSEARCH_PORT debe ser un entero entre 0 y 65535.");
+  const store = new Store(options.dataDir ?? defaultDataDir);
+  const workspace = new Workspace(store);
+  const search = new SearchCoordinator(workspace, { fetch: options.sourceTransport });
+  const schedules = new Schedules(store, search);
+  let server: ReturnType<typeof Bun.serve>;
+  try {
+    for (let port = preferredPort; ; port++) {
+      try {
+        server = Bun.serve({
+          hostname: "127.0.0.1", port, development: false,
+          routes: { "/": index },
+          async fetch(request) {
+            const url = new URL(request.url);
+            const origin = `http://127.0.0.1:${server.port}`;
+            if (request.headers.get("host") !== `127.0.0.1:${server.port}` ||
+                (request.headers.has("origin") && request.headers.get("origin") !== origin) ||
+                request.headers.get("sec-fetch-site") === "cross-site") {
+              return Response.json({ error: { code: "FORBIDDEN_ORIGIN", message: "Acceso local rechazado.", retryable: false } }, { status: 403 });
+            }
+            return route(workspace, request, search, schedules);
+          },
+        });
+        break;
+      } catch (error) {
+        // Solo un conflicto real de puerto permite cambiar la dirección elegida.
+        if (!options.fallbackOnOccupied || preferredPort === 0 || port >= Math.min(preferredPort + 20, 65535) ||
+            !(error instanceof Error) || !("code" in error) || error.code !== "EADDRINUSE") throw error;
+      }
+    }
+  } catch (error) { store.close(); throw error; }
+  schedules.start();
+  return { store, url: server.url.toString(), async close() { await schedules.close(); await server.stop(false); store.close(); } };
+}
+
+if (import.meta.main) {
+  try {
+    const preferredPort = Number(process.env.JOBSEARCH_PORT ?? 3210);
+    const app = startServer({ dataDir: process.env.JOBSEARCH_DATA_DIR, port: preferredPort, fallbackOnOccupied: true });
+    if (preferredPort !== 0 && new URL(app.url).port !== String(preferredPort)) console.warn(`Puerto ${preferredPort} ocupado. Usando ${app.url} Para la CLI, configura JOBSEARCH_PORT=${new URL(app.url).port}.`);
+    console.log(`Local workspace: ${app.url}`);
+    let stopping = false;
+    const stop = async () => { if (stopping) return; stopping = true; await app.close(); process.exit(0); };
+    process.on("SIGINT", stop); process.on("SIGTERM", stop);
+  } catch (error) { console.error(error instanceof Error ? error.message : "START_FAILED"); process.exit(1); }
+}

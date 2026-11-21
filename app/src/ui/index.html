@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><script>try{const t=localStorage.getItem('jobsearch-theme');if(t==='light'||t==='dark')document.querySelector('meta[name="color-scheme"]').content=t}catch{}</script><meta name="theme-color" content="#f5f6f8"><meta name="description" content="Tu espacio local para revisar vacantes, preparar postulaciones y seguir sus resultados."><title>Mi búsqueda laboral</title><link rel="stylesheet" href="./styles.css"><script type="module" src="./client.ts"></script></head>
+<body>
+  <a class="skip" href="#page-title">Ir al contenido</a>
+  <aside class="sidebar">
+    <header class="brand"><span class="brand-mark" aria-hidden="true">m<span>.</span></span><div>Mi búsqueda<span class="brand-subtitle">Espacio laboral</span></div></header>
+    <nav aria-label="Espacio laboral">
+      <button type="button" data-view="jobs" aria-current="page"><span class="nav-symbol" aria-hidden="true">▤</span>Vacantes</button>
+      <button type="button" data-view="search"><span class="nav-symbol" aria-hidden="true">⌕</span>Buscar</button>
+      <button type="button" data-view="applications"><span class="nav-symbol" aria-hidden="true">▱</span>Postulaciones</button>
+      <span class="nav-divider" aria-hidden="true"></span>
+      <button type="button" data-view="profile"><span class="nav-symbol" aria-hidden="true">◎</span>Mi perfil</button>
+      <button type="button" data-view="outcomes"><span class="nav-symbol" aria-hidden="true">▥</span>Resultados</button>
+      <button type="button" data-view="tools"><span class="nav-symbol" aria-hidden="true">⇅</span>Importar y respaldar</button>
+    </nav>
+    <footer class="sidebar-footer"><span class="local-indicator" aria-hidden="true"></span>Almacenamiento local<p>Tú decides qué compartir.</p></footer>
+  </aside>
+  <main id="workspace"><header class="page-header"><div><p class="page-context">Tu espacio de trabajo</p><h1 id="page-title" tabindex="-1">Vacantes</h1></div><div class="theme-control"><label for="theme-choice">Apariencia</label><select id="theme-choice"><option value="system">Automático</option><option value="light">Claro</option><option value="dark">Oscuro</option></select></div></header><p id="status" role="status" aria-atomic="true"></p><div id="content"></div></main>
+</body></html>

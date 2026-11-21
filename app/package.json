@@ -1,0 +1,16 @@
+{
+  "name": "personal-jobsearch",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "bun": "1.3.14" },
+  "scripts": {
+    "dev": "bun src/server.ts",
+    "start": "bun --cwd dist server.js",
+    "test": "bun test --timeout 30000",
+    "typecheck": "tsc --noEmit",
+    "build": "bun build src/server.ts --target=bun --outdir=dist --minify",
+    "cli": "bun src/cli.ts"
+  },
+  "devDependencies": { "@types/bun": "1.3.14", "typescript": "5.9.3" }
+}

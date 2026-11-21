@@ -1,0 +1,68 @@
+import { AppError, hash, id } from "../contracts";
+import { Store } from "../storage/database";
+import { sources, type SourceDefinition, type SourceId } from "./registry";
+import { normalize, type SourceJob } from "./adapters";
+export type Transport = (url: string, init?: RequestInit) => Promise<Response>;
+export class SourceError extends AppError {
+  constructor(code: string, readonly outcome: "failed" | "blocked" | "deferred_quota" | "canceled" | "requires_user_action", readonly nextAllowedAt: string | null = null) { super(code); }
+}
+type Cache = { id: string; source: SourceId; fetched_at: string; captured_at: string; source_snapshot_id: string; jobs: SourceJob[]; raw_hash: string; [key: string]: unknown };
+type Attempt = { id: string; source: SourceId; at: number; outcome: string; next_allowed_at?: number; [key: string]: unknown };
+export class SourceHttp {
+  constructor(private store: Store, private transport: Transport = fetch, private clock = Date.now, private stopSignal?: AbortSignal) {}
+  async snapshot(source: SourceId) {
+    const policy: SourceDefinition = sources[source] as unknown as SourceDefinition, time = this.clock();
+    if (policy.state === "blocked") throw new SourceError("SOURCE_BLOCKED", "blocked");
+    if (!policy.enabled || policy.state === "manual_only" || !policy.endpoint || policy.state === "conditional") throw new SourceError("SOURCE_REQUIRES_USER_ACTION", "requires_user_action");
+    if (this.store.list("source_block").some(block => block.source === source && block.policy_version === policy.version)) throw new SourceError("SOURCE_BLOCKED_PENDING_REVIEW", "blocked");
+    const cache = this.store.list<Cache>("source_cache").filter(c => c.source === source).at(-1);
+    if (cache && time - Date.parse(cache.fetched_at) < policy.cache_ms) return { ...cache, from_cache: true };
+    const history = this.store.list<Attempt>("http_attempt").filter(a => a.source === source);
+    const attempts = history.filter(a => time - a.at < 86_400_000);
+    const last = history.at(-1);
+    const next = Math.max(last ? last.at + policy.cooldown_ms : 0, last?.next_allowed_at ?? 0,
+      attempts.length >= policy.chosen_daily_attempts ? attempts[0]!.at + 86_400_000 : 0);
+    if (time < next) throw new SourceError("SOURCE_COOLDOWN_OR_QUOTA", "deferred_quota", new Date(next).toISOString());
+    const attempt: Attempt = { id: id(), source, at: time, outcome: "attempting" };
+    this.store.insert("http_attempt", attempt);
+    try {
+      const endpoint = new URL(policy.endpoint);
+      if (!policy.domains.includes(endpoint.hostname)) throw new SourceError("DESTINATION_NOT_ALLOWLISTED", "blocked");
+      const response = await this.transport(policy.endpoint, { redirect: "manual", signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(this.stopSignal ? [this.stopSignal] : [])]), headers: { accept: policy.format === "json" ? "application/json" : "application/rss+xml, application/atom+xml, text/xml", "user-agent": "personal-jobsearch/0.1 (local personal use; source attribution retained)" } });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (location) { try { if (!policy.domains.includes(new URL(location, endpoint).hostname)) throw new SourceError("DESTINATION_REJECTED", "blocked"); } catch (error) { if (error instanceof SourceError) throw error; } }
+        throw new SourceError("REDIRECT_REJECTED", "blocked");
+      }
+      if (response.status === 401 || response.status === 403) throw new SourceError("SOURCE_ACCESS_BLOCKED", "blocked");
+      if (response.status === 429) {
+        const retry = response.headers.get("retry-after"), seconds = Number(retry);
+        attempt.next_allowed_at = Math.max(time + policy.cooldown_ms, retry && Number.isFinite(seconds) ? time + seconds * 1000 : Date.parse(retry ?? "") || 0);
+        throw new SourceError("RATE_LIMITED", "deferred_quota", new Date(attempt.next_allowed_at).toISOString());
+      }
+      if (!response.ok) throw new SourceError(`SOURCE_HTTP_${response.status}`, "failed");
+      if (response.url && !policy.domains.includes(new URL(response.url).hostname)) throw new SourceError("DESTINATION_REJECTED", "blocked");
+      const reader = response.body?.getReader(); if (!reader) throw new SourceError("EMPTY_RESPONSE", "failed");
+      const chunks: Uint8Array[] = []; let size = 0;
+      while (true) {
+        const chunk = await reader.read(); if (chunk.done) break;
+        size += chunk.value.length; if (size > policy.max_payload_bytes) { await reader.cancel(); throw new SourceError("SOURCE_PAYLOAD_TOO_LARGE", "failed"); } chunks.push(chunk.value);
+      }
+      const body = Buffer.concat(chunks).toString("utf8");
+      let payload: unknown;
+      try { payload = policy.format === "json" ? JSON.parse(body) : body; } catch { throw new SourceError("MALFORMED_JSON", "failed"); }
+      const snapshotId = id(), capturedAt = new Date(time).toISOString();
+      const jobs = normalize(source, payload).map(job => ({ ...job, discovery_url: policy.endpoint!, attribution: policy.attribution, source_snapshot_id: snapshotId, captured_at: capturedAt }));
+      const entry: Cache = { id: snapshotId, source_snapshot_id: snapshotId, source, fetched_at: capturedAt, captured_at: capturedAt, jobs, raw_hash: hash(body), discovery_url: policy.endpoint, attribution: policy.attribution };
+      this.store.insert("source_cache", entry);
+      attempt.outcome = "success"; return { ...entry, from_cache: false };
+    } catch (error) {
+      if (this.stopSignal?.aborted) throw new SourceError("CANCELED", "canceled");
+      attempt.outcome = error instanceof SourceError ? error.code : "SOURCE_CONTRACT_OR_NETWORK_ERROR";
+      if (error instanceof SourceError && error.outcome === "blocked") this.store.insert("source_block", { id: id(), source, policy_version: policy.version, reason: error.code, observed_at: new Date(time).toISOString() });
+      if (error instanceof SourceError) throw error;
+      if (error instanceof AppError) throw new SourceError(error.code, "failed");
+      throw new SourceError(attempt.outcome, "failed");
+    } finally { this.store.update("http_attempt", attempt); }
+  }
+}

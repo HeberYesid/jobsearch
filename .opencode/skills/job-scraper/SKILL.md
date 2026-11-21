@@ -10,6 +10,26 @@ license: MIT
 
 # Job Scraper
 
+## Current personal-workspace execution path
+
+For the initiative in `plans/001-personal-jobsearch-product-roadmap.md`, use
+`bun app/src/cli.ts search backend` from the repository root. This CLI is a
+loopback HTTP client of the existing local server; it never opens SQLite.
+If the server is unavailable, report it and stop acquisition. Do not invoke
+legacy network CLIs, logged-in browsers or fallback scraping to bypass policy.
+The app's registry enables Remotive, RemoteOK and We Work Remotely by default.
+LinkedIn and Indeed require explicit low-volume opt-in and a search location.
+Cache and budgets count actual attempts across manual, assistant and scheduled calls.
+
+Report each actual run/source outcome and original attribution links. Collected
+records stay unassessed until reviewed requirements and valid profile evidence
+support an E2 result. Do not treat legacy fit labels as current evaluations,
+or ambiguous tracker rows as completed submissions. Do not overwrite legacy
+files; use the app's previewed import path for reconciliation.
+
+Sections below preserve the legacy workflow as reference, not permission or
+the supported execution route for this initiative.
+
 Searches job portals using the **installed portal-search CLIs** in
 `.opencode/skills/` (plus WebSearch as a fallback), using queries from your
 profile. It deduplicates against previously seen jobs and the application

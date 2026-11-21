@@ -9,6 +9,31 @@ Apply to a job posting. This is step 3 of the workflow (/setup → /scrape → /
 
 Load the `job-application-assistant` skill for reference file structures.
 
+## Personal workspace route (current initiative)
+
+Use the running local workspace for the current initiative. Its approved,
+versioned profile and posting snapshot govern the draft; legacy Markdown is a
+reconciliation source. Capture pasted posting text in the app, review the
+posting language and all requirements, and let the candidate decide whether to
+prepare. Stop when the loopback server is unavailable instead of writing an
+independent tracker or silently switching workflows.
+
+Prepare selected approved claims through the application's document preview,
+review the diff, and save an immutable artifact version. New or translated
+wording requires separate profile-language approval. Export that artifact's
+version-bound reviewer packet when review is requested; import its structured
+response through preview and explicit acceptance. Unsupported company facts
+remain questions, never accepted achievements. Content approval, PDF compile,
+text extraction and visual inspection are separate checks.
+
+Downloading, compiling or marking readiness cannot record submission. Only the
+candidate's explicit report of a completed external submission may do that;
+selected sent-document versions are recorded separately from preparation.
+There is no automatic employer upload, message or submission endpoint.
+
+The sections below describe the legacy template workflow. They are reference,
+not the execution path for this initiative.
+
 ## Prerequisites
 
 1. `/setup` must have been run — check that `profile/candidate-profile.md` exists. If missing, prompt the user to run `/setup` first and stop.

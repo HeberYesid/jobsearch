@@ -1,0 +1,46 @@
+import { afterEach, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Store } from "../src/storage/database";
+import { Workspace } from "../src/services/workspace";
+import { SearchCoordinator } from "../src/services/search";
+import { startServer } from "../src/server";
+
+const cleanup: Array<() => void | Promise<void>> = [];
+afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); });
+
+test("conditional portal search requires opt-in and stores normalized provenance after confirmation", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-portal-integration-"));
+  const store = new Store(dir); cleanup.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const workspace = new Workspace(store);
+  let attempts = 0;
+  const transport = async (url: string) => {
+    attempts++;
+    if (url.includes("seeMoreJobPostings")) return new Response(`<li data-entity-urn="urn:li:jobPosting:123456"><a class="base-card__full-link" href="https://www.linkedin.com/jobs/view/123456"></a><h3 class="base-search-card__title">Backend Engineer</h3><h4 class="base-search-card__subtitle">Acme</h4><span class="job-search-card__location">Remote</span></li>`);
+    return new Response(`<h1 class="top-card-layout__title">Backend Engineer</h1><a class="topcard__org-name-link" href="https://www.linkedin.com/company/acme">Acme</a><span class="topcard__flavor topcard__flavor--bullet">Remote</span><div class="show-more-less-html__markup">Build APIs<br>with TypeScript</div>`);
+  };
+  const service = new SearchCoordinator(workspace, { fetch: transport });
+  const blocked = await service.run({ sources: ["linkedin"], keywords: ["backend"], location: "Remote" });
+  expect(blocked.status).toBe("requires_user_action");
+  expect(attempts).toBe(0);
+  const run = await service.run({ sources: ["linkedin"], keywords: ["backend"], location: "Remote", opt_in: true, include_details: true });
+  expect(run.status).toBe("success");
+  expect(run.vacancy_ids).toHaveLength(1);
+  expect(workspace.jobs()[0]).toMatchObject({ source: "linkedin", source_record_id: "123456", attribution: "LinkedIn" });
+  expect(store.list("portal_snapshot")).toHaveLength(1);
+});
+
+test("HTTP source detail uses the same adapter and error contract", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-portal-http-"));
+  const transport = async (url: string) => new Response(`<h1 class="top-card-layout__title">Backend Engineer</h1><a class="topcard__org-name-link" href="https://www.linkedin.com/company/acme">Acme</a><span class="topcard__flavor topcard__flavor--bullet">Remote</span><div class="show-more-less-html__markup">Build APIs</div>`);
+  const app = startServer({ dataDir: dir, port: 0, sourceTransport: transport });
+  cleanup.push(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
+  const post = (body: unknown) => fetch(new URL("api/source-details", app.url), { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(body) });
+  const blocked = await post({ source: "linkedin", id_or_url: "123456" });
+  expect(blocked.status).toBe(400);
+  expect(await blocked.json()).toMatchObject({ error: { code: "SOURCE_REQUIRES_USER_ACTION", source: "linkedin" } });
+  const detail = await post({ source: "linkedin", id_or_url: "123456", opt_in: true });
+  expect(detail.status).toBe(201);
+  expect(await detail.json()).toMatchObject({ source: "linkedin", id: "123456", title: "Backend Engineer", policy_state: "conditional" });
+});

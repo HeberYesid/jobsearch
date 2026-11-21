@@ -6,7 +6,7 @@
 
 % ---- packages ----
 \RequirePackage{fontspec}
-\RequirePackage[scale=0.75,top=2.5cm,bottom=2.5cm,left=2.5cm,right=2.5cm]{geometry}
+\RequirePackage[scale=0.75,top=2.2cm,bottom=2.2cm,left=2.5cm,right=2.5cm]{geometry}
 \RequirePackage{xcolor}
 \RequirePackage{setspace}
 \RequirePackage{ragged2e}
@@ -65,18 +65,18 @@
     {\small\color{covertext}\@recipientcompany}\\
     {\small\color{covertext}\@recipientaddress}
   \end{minipage}
-  \par\vspace{1.2cm}
+  \par\vspace{0.9cm}
 }
 
 % ---- subject line ----
 \newcommand{\makesubject}{%
   \noindent\textbf{\color{coveraccent}Re: \@coversubject}\par
-  \vspace{0.6cm}
+  \vspace{0.45cm}
 }
 
 % ---- body environment ----
 \newenvironment{coverbody}{%
-  \setstretch{1.15}%
+  \setstretch{1.08}%
   \justifying
 }{%
 }

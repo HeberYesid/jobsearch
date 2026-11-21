@@ -79,7 +79,7 @@ Write the following files to `profile/`:
      - Seniority level: junior/middle/senior/staff
      - Location preferences: specific cities, countries, or "Remote"
    - Geographic focus: default search geography (e.g. "Colombia + remote international")
-   - Portal preferences: which portals to search (linkedin-search, freehire-search, and any future /add-portal additions)
+   - Portal preferences: which portals to search (for example linkedin-search, freehire-search, indeed-search, glassdoor-search, google-ats-search, flexjobs-search, and any future portal additions)
    - The `/scrape` command reads this file to determine search parameters. Top 3 priority categories are searched by default; "broad" runs all.
 
 ## Idempotency
