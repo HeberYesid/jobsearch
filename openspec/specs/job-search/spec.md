@@ -61,15 +61,11 @@ Both scraper CLIs SHALL share a consistent output contract: search results as `{
 - **THEN** stderr contains a JSON object with `error` (message) and `code` (machine-readable code), and the process exits with code 1
 
 ### Requirement: Scraper skill discovery
-The job-scraper skill SHALL discover installed portal CLIs by reading every `SKILL.md` found under `.opencode/skills/*/SKILL.md`. It SHALL NOT hardcode portal names. Each portal's `SKILL.md` documents its CLI invocation and supported flags.
+The job-scraper skill SHALL discover all installed portal CLIs by reading every portal `SKILL.md` under `.opencode/skills/*/SKILL.md`, including the four new integrations, and SHALL translate common search overrides using each skill's documented flags.
 
-#### Scenario: Automatic portal discovery
-- **WHEN** `/scrape` runs and `linkedin-search` and `freehire-search` skills are installed under `.opencode/skills/`
-- **THEN** the scraper reads both `SKILL.md` files and invokes both CLIs without any hardcoded portal list
-
-#### Scenario: New portal auto-inclusion
-- **WHEN** a new portal skill is added under `.opencode/skills/<new-portal>/SKILL.md` (e.g. via future `/add-portal`)
-- **THEN** the next `/scrape` run automatically discovers and invokes that portal's CLI without changes to the job-scraper skill
+#### Scenario: New integrations are discovered
+- **WHEN** the four new `SKILL.md` files are present
+- **THEN** the next `/scrape` run considers them without adding a hardcoded registration list
 
 ### Requirement: Deduplication across runs
 The system SHALL persist seen jobs in `job_scraper/seen_jobs.json` with structure `{ seen: { <key>: { title, company, url, first_seen, fit, status } } }`. The scraper SHALL skip jobs already in the seen list or in `job_search_tracker.csv` (if present). The `status` field SHALL support additive extension by future commands (`ranked`, `expired`).
@@ -155,4 +151,44 @@ The `job_scraper/` directory SHALL be gitignored. Seen jobs, search results, and
 #### Scenario: Gitignore coverage
 - **WHEN** the user runs `git status` after a scrape
 - **THEN** no files under `job_scraper/` appear as untracked or modified
+
+### Requirement: Additional portal CLIs
+The system SHALL provide `indeed-search`, `glassdoor-search`, `google-ats-search`, and `flexjobs-search` CLIs under `.opencode/skills/`. Each SHALL support `search` and `detail`, emit the shared JSON contract, and run without Python or JobSpy.
+
+#### Scenario: Portal search returns normalized results
+- **WHEN** a new portal CLI receives a valid search request with `--format json`
+- **THEN** stdout contains `{ "meta": { "count" }, "results": [...] }` and every result has `id`, `title`, `company`, `location`, `date`, and `url`
+
+#### Scenario: One portal is unavailable
+- **WHEN** a portal returns a non-success response, malformed markup, or a network error
+- **THEN** that CLI writes a structured error to stderr and exits with code 1 without suppressing results from other portals
+
+### Requirement: Experimental public-source handling
+The Indeed, Glassdoor, Google ATS, and FlexJobs skills SHALL use public pages only, keep request limits low, avoid authentication and TLS verification bypasses, and carry a prominent personal-use-only warning.
+
+#### Scenario: Blocked or changed markup
+- **WHEN** a source blocks the request or its markup no longer contains recognizable postings
+- **THEN** the CLI reports an explicit failure or zero results and never invents a posting
+
+### Requirement: Enriched job state
+The scraper SHALL preserve the existing seen-job fields and MAY add source, description, location, modality, salary, tags, posted date, application URL, raw URL, and observed source list fields.
+
+#### Scenario: Same posting appears in multiple portals
+- **WHEN** two results normalize to the same URL
+- **THEN** the state contains one job entry and records both source portals without losing the first-seen date, fit, status, or detail fields
+
+#### Scenario: Legacy state is loaded
+- **WHEN** `seen_jobs.json` contains entries without enrichment fields
+- **THEN** `/scrape` and `/export-jobs` read them successfully and represent missing values as empty or null output fields
+
+### Requirement: Search overrides
+The `/scrape` workflow SHALL use `profile/search-queries.md` by default and SHALL accept one-run overrides for query, location, job age, workplace mode, included portals, and excluded portals.
+
+#### Scenario: One-off search
+- **WHEN** the user runs `/scrape --query "Bun developer" --location "Remote" --jobage 7 --remote remote`
+- **THEN** the workflow applies those values to the discovered portal CLIs without changing the profile files
+
+#### Scenario: Portal selection
+- **WHEN** the user supplies `--portal indeed,linkedin --exclude glassdoor`
+- **THEN** only the selected, non-excluded portal skills are invoked and the selection is reported in the result summary
 

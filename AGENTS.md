@@ -9,7 +9,7 @@ Framework for AI-assisted job search: scrape postings, evaluate fit, draft tailo
 ```
 
 1. **`/setup`** — Build your candidate profile (3 paths: `documents/` folder, paste CV, or guided interview). Output lands in `profile/` (gitignored).
-2. **`/scrape`** — Search job portals (linkedin-search, freehire-search). Results land in `job_scraper/` (gitignored), deduplicated and ranked by fit.
+2. **`/scrape`** — Search all configured portal skills (including LinkedIn, freehire, Arc, GetOnBoard, RemoteOK, Remotive, Indeed, Glassdoor, Google ATS, and FlexJobs). Results land in `job_scraper/` (gitignored), deduplicated and ranked by fit.
 3. **`/apply`** — Given a posting (URL or text): evaluate fit, draft CV + cover letter in LaTeX, spawn a reviewer subagent, compile PDFs, and run an ATS check.
 
 ## Honesty Rules (non-negotiable)

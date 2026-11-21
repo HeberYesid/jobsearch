@@ -1,6 +1,8 @@
 # Contributing
 
-Contributions are welcome. This project uses spec-driven development with [OpenSpec](https://github.com/fission-ai/openspec).
+Contributions are welcome. The personal workspace follows the continuing plan
+in `plans/001-personal-jobsearch-product-roadmap.md` with TDD. OpenSpec artifacts
+are historical references, not a prerequisite for this initiative.
 
 ## Adding a New Portal Scraper
 
@@ -25,6 +27,11 @@ Contributions are welcome. This project uses spec-driven development with [OpenS
 
 6. The scraper skill discovery is automatic — the `job-scraper` skill reads every `SKILL.md` under `.opencode/skills/*/`. No need to register the portal anywhere.
 
+The portal CLIs remain zero-runtime-dependency Bun programs. The separate
+`job-scraper/cli` package is the exception because it owns the on-demand XLSX
+export and may depend on the JavaScript workbook writer. It must not be used by
+portal search commands.
+
 ## Running CI Checks Locally
 
 ```powershell
@@ -41,9 +48,42 @@ bun run typecheck
 bun test
 ```
 
+The complete typecheck matrix also covers `arc-search`, `getonboard-search`,
+`remoteok-search`, `remotive-search`, `indeed-search`, `glassdoor-search`,
+`google-ats-search`, `flexjobs-search`, and `job-scraper`. Offline tests run for
+the CLIs that ship fixtures; no CI job performs live portal scraping.
+
+### Windows sandbox: Bun `EPERM`
+
+The managed Windows sandbox can reject Bun child processes with
+`EPERM: operation not permitted, uv_spawn ...bun.exe`. It can also reject the
+bundler's directory reads with `Cannot read file ...: EPERM`.
+
+If these errors occur, rerun the affected local command through the execution
+tool's approved escalation mechanism (`sandbox_permissions: "require_escalated"`),
+subject to the current approval policy. Do not change sandbox settings or Windows
+ACLs, suppress stderr, or skip process tests. If approval is unavailable, report
+the blocked check. For manual verification, run these commands in a normal local
+PowerShell session from the repository root; administrator rights are not required:
+
+```powershell
+Set-Location app
+bun test --timeout 30000
+bun run typecheck
+bun run build
+```
+
+On 2026-11-12, the same three process tests failed inside the sandbox and passed
+through approved execution outside it. The full suite passed with 74 tests,
+1 optional PDF smoke skipped and 0 failures; typecheck and build also passed.
+This execution route does not remove the sandbox restriction from future commands.
+
 ## OpenSpec Workflow
 
-This project uses spec-driven development. All changes go through OpenSpec:
+This is a historical workflow. It does not apply to the personal workspace.
+For `app/`, use Bun 1.3.14: `bun install --frozen-lockfile --ignore-scripts`,
+`bun test`, `bun run typecheck`, `bun run build`, then `bun run start`.
+Update the continuing plan with observed evidence; keep historical specs intact.
 
 ```powershell
 # 1. Create a change
