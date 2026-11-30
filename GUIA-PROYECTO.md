@@ -149,8 +149,10 @@ Código: [esquema y exclusividad](app/src/storage/database.ts) · [copias y veri
 | | App local (`app/`) | Flujo de OpenCode (`.opencode/`) |
 |---|---|---|
 | Punto de entrada | Navegador o CLI contra `127.0.0.1:3210` por defecto. | `/setup`, `/scrape`, `/export-jobs` y `/apply`. |
-| Estado | SQLite y archivos de documentos bajo el directorio de datos. | Perfil Markdown en `profile/` e historial del buscador bajo `job_scraper/`. |
-| Salidas | Documentos versionados, PDF opcional e informes, por ejemplo, JSON o HTML desde la CLI. | CV y carta mediante plantillas de LaTeX; archivo XLSX del historial del buscador de OpenCode. Ese archivo no exporta el historial de SQLite. |
+| Estado | SQLite y archivos de documentos bajo el directorio de datos. | Perfil Markdown en `profile/`. El historial del buscador anterior se guarda en `job_scraper/seen_jobs.json`. |
+| Salidas | Documentos versionados, PDF opcional e informes, por ejemplo, JSON o HTML desde la CLI. | CV y carta mediante plantillas de LaTeX; `/export-jobs` genera un XLSX del historial anterior. |
+
+En el flujo actual, [`/scrape`](.opencode/commands/scrape.md) usa la CLI contra el servidor local y las vacantes quedan en SQLite. [`/export-jobs`](.opencode/commands/export-jobs.md) sigue leyendo `seen_jobs.json`, por lo que su XLSX no incluye esas nuevas capturas.
 
 - **Arranque:** sigue la [configuración de la app local](SETUP.md#personal-local-workspace). La app usa Bun 1.3.14; `JOBSEARCH_PORT` cambia el puerto y `JOBSEARCH_DATA_DIR` cambia el directorio de datos. Para generar PDFs hacen falta las herramientas TeX y `pdftotext` en el `PATH`.
 - **Tareas programadas:** Buscar tiene horarios opcionales de 6, 12 o 24 horas; Mercado tiene su propia configuración diaria. Ambas dependen de que el proceso de la app siga en ejecución.

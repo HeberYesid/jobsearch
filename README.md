@@ -17,6 +17,10 @@ La app funciona manualmente sin OpenCode, claves de API ni LaTeX.
 Consulta [SETUP.md](SETUP.md#personal-local-workspace) para verificar el arranque
 y el [manual de usuario](MANUAL_USUARIO.md) para recorrer el flujo.
 
+La [guía visual de arquitectura](GUIA-PROYECTO.md) muestra cómo se conectan la
+web, la CLI y SQLite, y cómo funcionan la captura de vacantes, las postulaciones
+y el análisis de mercado.
+
 The local UI supports evidence-backed profile versions, manual vacancies,
 reviewed comparisons, admitted API/RSS collection (Remotive, RemoteOK and We Work
 Remotely), conditional low-volume public-page adapters for LinkedIn and Indeed,
