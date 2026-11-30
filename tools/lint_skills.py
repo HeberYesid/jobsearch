@@ -7,15 +7,16 @@ Checks:
 - Every SKILL.md (.opencode/skills/*) has YAML frontmatter that parses,
   with non-empty `name` and `description` keys
 - Every .opencode/commands/*.md starts with YAML frontmatter
-- opencode.json is valid JSON with a `permission` object
+- opencode.json is valid JSON with an ordered V2 `permissions` array
 
 Exit code 0 on success, 1 with a failure list otherwise.
 """
 
-import json
 import re
 import sys
 from pathlib import Path
+
+from security_guards import load_permission_rules
 
 try:
     import yaml
@@ -65,12 +66,9 @@ def check_command(path: Path) -> None:
 def check_config() -> None:
     path = ROOT / "opencode.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
+        load_permission_rules(path)
+    except (OSError, ValueError) as exc:
         errors.append(f"opencode.json: {exc}")
-        return
-    if not isinstance(data.get("permission"), dict):
-        errors.append("opencode.json: expected 'permission' to be an object")
 
 
 def main() -> int:

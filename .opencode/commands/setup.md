@@ -1,5 +1,5 @@
 ---
-description: Build your candidate profile (3 paths: documents/ folder, paste CV, or guided interview). Output lands in profile/ (gitignored).
+description: "Build your candidate profile (3 paths: documents/ folder, paste CV, or guided interview). Output lands in profile/ (gitignored)."
 ---
 
 Build the candidate profile. This is step 1 of the workflow (/setup → /scrape → /apply).

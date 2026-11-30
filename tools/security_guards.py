@@ -10,10 +10,8 @@ allowlists in this file in the same diff, so the change is explicit and
 reviewable rather than buried.
 
 Checks:
-1. opencode.json — permission structure must match expectations. The bash
-   permission glob entries must be in the allowlist below. Catches permission
-   widening (e.g. bash "*": "allow"), which would auto-approve commands on
-   every fork.
+1. opencode.json — the ordered V2 permissions must match the reviewed policy.
+   Catches widened approvals and changes to the last-matching-rule order.
 2. .gitignore — the personal-data ignore rules must all still be present.
    Catches weakening that would make future users silently commit their
    profile, documents, or scraper state.
@@ -31,10 +29,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 errors: list[str] = []
 
-# The bash permission glob entries the template ships. A PR that adds or
-# changes a bash permission must add it here too — that is the point: the
-# diff shows both the widening and the explicit approval.
-ALLOWED_BASH_PERMISSIONS = {
+# A PR that changes a shipped shell permission must update this policy too.
+REVIEWED_SHELL_PERMISSIONS = {
     "*": "ask",
     "git status *": "allow",
     "git diff *": "allow",
@@ -62,6 +58,19 @@ ALLOWED_BASH_PERMISSIONS = {
     "Remove-Item *": "ask",
 }
 
+REVIEWED_PERMISSIONS = [
+    ("external_directory", "*", "ask"),
+    ("skill", "*", "allow"),
+    *(
+        ("shell", resource, effect)
+        for resource, effect in REVIEWED_SHELL_PERMISSIONS.items()
+    ),
+    *(
+        (action, "*", "allow")
+        for action in ("edit", "webfetch", "read", "glob", "grep", "list", "subagent")
+    ),
+]
+
 # Personal-data ignore rules that must never disappear from .gitignore.
 REQUIRED_IGNORE_RULES = [
     "profile/",
@@ -83,40 +92,55 @@ REQUIRED_IGNORE_RULES = [
 FORBIDDEN_SCRIPTS = {"preinstall", "install", "postinstall", "prepare", "prepack"}
 
 
+def reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def load_permission_rules(path: Path) -> list[tuple[str, str, str]]:
+    config = json.loads(
+        path.read_text(encoding="utf-8"), object_pairs_hook=reject_duplicate_keys
+    )
+    if not isinstance(config, dict) or not isinstance(config.get("permissions"), list):
+        raise ValueError("expected 'permissions' to be a V2 array")
+    if "permission" in config or "tools" in config:
+        raise ValueError("legacy permission or tools overlays are not allowed")
+
+    rules = []
+    fields = ("action", "resource", "effect")
+    for index, rule in enumerate(config["permissions"]):
+        if (
+            not isinstance(rule, dict)
+            or set(rule) != set(fields)
+            or any(
+                not isinstance(rule[field], str) or not rule[field] for field in fields
+            )
+            or rule["effect"] not in {"allow", "ask", "deny"}
+        ):
+            raise ValueError(f"invalid permission rule at index {index}")
+        rules.append((rule["action"], rule["resource"], rule["effect"]))
+    if not rules:
+        raise ValueError("the permissions array must not be empty")
+    return rules
+
+
 def check_permissions() -> None:
     path = ROOT / "opencode.json"
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        errors.append(f"opencode.json: unreadable or invalid JSON: {exc}")
+        rules = load_permission_rules(path)
+    except (OSError, ValueError) as exc:
+        errors.append(f"opencode.json: {exc}")
         return
 
-    perm = data.get("permission", {})
-    if not isinstance(perm, dict):
-        errors.append("opencode.json: 'permission' must be an object")
-        return
-
-    # Check bash permissions against allowlist
-    bash = perm.get("bash", {})
-    if not isinstance(bash, dict):
-        errors.append("opencode.json: 'permission.bash' must be an object")
-        return
-
-    for key, value in bash.items():
-        expected = ALLOWED_BASH_PERMISSIONS.get(key)
-        if expected is None:
-            errors.append(
-                f"opencode.json: bash permission {key!r} is not in the reviewed allowlist. "
-                "Pre-approved permissions run without prompting on every fork. If this entry is "
-                "intentional, add it to ALLOWED_BASH_PERMISSIONS in tools/security_guards.py in "
-                "the same PR so the widening is explicit and reviewable."
-            )
-        elif value != expected:
-            errors.append(
-                f"opencode.json: bash permission {key!r} has value {value!r} but allowlist "
-                f"expects {expected!r}. If this change is intentional, update "
-                f"ALLOWED_BASH_PERMISSIONS in tools/security_guards.py in the same PR."
-            )
+    if rules != REVIEWED_PERMISSIONS:
+        errors.append(
+            "opencode.json: permissions differ from the reviewed policy or order. "
+            "Review the change alongside REVIEWED_PERMISSIONS in tools/security_guards.py."
+        )
 
 
 def check_gitignore() -> None:
