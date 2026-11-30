@@ -6,16 +6,17 @@ export type Transport = (url: string, init?: RequestInit) => Promise<Response>;
 export class SourceError extends AppError {
   constructor(code: string, readonly outcome: "failed" | "blocked" | "deferred_quota" | "canceled" | "requires_user_action", readonly nextAllowedAt: string | null = null) { super(code); }
 }
-type Cache = { id: string; source: SourceId; fetched_at: string; captured_at: string; source_snapshot_id: string; jobs: SourceJob[]; raw_hash: string; [key: string]: unknown };
+export type SourceSnapshot = { id: string; source: SourceId; fetched_at: string; captured_at: string; source_snapshot_id: string; jobs: SourceJob[]; raw_hash: string; [key: string]: unknown };
 type Attempt = { id: string; source: SourceId; at: number; outcome: string; next_allowed_at?: number; [key: string]: unknown };
 export class SourceHttp {
   constructor(private store: Store, private transport: Transport = fetch, private clock = Date.now, private stopSignal?: AbortSignal) {}
-  async snapshot(source: SourceId) {
+  async snapshot(source: SourceId, signal?: AbortSignal) {
     const policy: SourceDefinition = sources[source] as unknown as SourceDefinition, time = this.clock();
+    if (this.stopSignal?.aborted || signal?.aborted) throw new SourceError("CANCELED", "canceled");
     if (policy.state === "blocked") throw new SourceError("SOURCE_BLOCKED", "blocked");
     if (!policy.enabled || policy.state === "manual_only" || !policy.endpoint || policy.state === "conditional") throw new SourceError("SOURCE_REQUIRES_USER_ACTION", "requires_user_action");
     if (this.store.list("source_block").some(block => block.source === source && block.policy_version === policy.version)) throw new SourceError("SOURCE_BLOCKED_PENDING_REVIEW", "blocked");
-    const cache = this.store.list<Cache>("source_cache").filter(c => c.source === source).at(-1);
+    const cache = this.store.latestSourceSnapshot<SourceSnapshot>(source);
     if (cache && time - Date.parse(cache.fetched_at) < policy.cache_ms) return { ...cache, from_cache: true };
     const history = this.store.list<Attempt>("http_attempt").filter(a => a.source === source);
     const attempts = history.filter(a => time - a.at < 86_400_000);
@@ -28,7 +29,11 @@ export class SourceHttp {
     try {
       const endpoint = new URL(policy.endpoint);
       if (!policy.domains.includes(endpoint.hostname)) throw new SourceError("DESTINATION_NOT_ALLOWLISTED", "blocked");
-      const response = await this.transport(policy.endpoint, { redirect: "manual", signal: AbortSignal.any([AbortSignal.timeout(15_000), ...(this.stopSignal ? [this.stopSignal] : [])]), headers: { accept: policy.format === "json" ? "application/json" : "application/rss+xml, application/atom+xml, text/xml", "user-agent": "personal-jobsearch/0.1 (local personal use; source attribution retained)" } });
+      const signals = [AbortSignal.timeout(15_000)];
+      if (this.stopSignal) signals.push(this.stopSignal);
+      if (signal) signals.push(signal);
+      const response = await this.transport(policy.endpoint, { redirect: "manual", signal: AbortSignal.any(signals), headers: { accept: policy.format === "json" ? "application/json" : "application/rss+xml, application/atom+xml, text/xml", "user-agent": "personal-jobsearch/0.1 (local personal use; source attribution retained)" } });
+      if (this.stopSignal?.aborted || signal?.aborted) { await response.body?.cancel(); throw new SourceError("CANCELED", "canceled"); }
       if (response.status >= 300 && response.status < 400) {
         const location = response.headers.get("location");
         if (location) { try { if (!policy.domains.includes(new URL(location, endpoint).hostname)) throw new SourceError("DESTINATION_REJECTED", "blocked"); } catch (error) { if (error instanceof SourceError) throw error; } }
@@ -53,11 +58,11 @@ export class SourceHttp {
       try { payload = policy.format === "json" ? JSON.parse(body) : body; } catch { throw new SourceError("MALFORMED_JSON", "failed"); }
       const snapshotId = id(), capturedAt = new Date(time).toISOString();
       const jobs = normalize(source, payload).map(job => ({ ...job, discovery_url: policy.endpoint!, attribution: policy.attribution, source_snapshot_id: snapshotId, captured_at: capturedAt }));
-      const entry: Cache = { id: snapshotId, source_snapshot_id: snapshotId, source, fetched_at: capturedAt, captured_at: capturedAt, jobs, raw_hash: hash(body), discovery_url: policy.endpoint, attribution: policy.attribution };
+      const entry: SourceSnapshot = { id: snapshotId, source_snapshot_id: snapshotId, source, fetched_at: capturedAt, captured_at: capturedAt, jobs, raw_hash: hash(body), discovery_url: policy.endpoint, attribution: policy.attribution };
       this.store.insert("source_cache", entry);
       attempt.outcome = "success"; return { ...entry, from_cache: false };
     } catch (error) {
-      if (this.stopSignal?.aborted) throw new SourceError("CANCELED", "canceled");
+      if (this.stopSignal?.aborted || signal?.aborted) { attempt.outcome = "CANCELED"; throw new SourceError("CANCELED", "canceled"); }
       attempt.outcome = error instanceof SourceError ? error.code : "SOURCE_CONTRACT_OR_NETWORK_ERROR";
       if (error instanceof SourceError && error.outcome === "blocked") this.store.insert("source_block", { id: id(), source, policy_version: policy.version, reason: error.code, observed_at: new Date(time).toISOString() });
       if (error instanceof SourceError) throw error;

@@ -24,6 +24,7 @@ This is the single continuing plan for this initiative. Update this file when di
 | E4 controlled application preparation | IN_PROGRESS — real draft acceptance | Text preview/diff, version-bound reviewer loop, safe CV/existing letter class, PDF/extraction/keyword/page checks and synthetic visual cycle verified; real candidate draft pending |
 | E5 scheduled collection | IN_PROGRESS | Persistent opt-in scheduler and fake-clock/cache tests pass; user frequency unselected, real scheduled run pending |
 | E6 interviews and measured improvement | IN_PROGRESS | Version-bound labels, interview notes/packets and honest cohort reports implemented; actual labeled pool/outcomes pending |
+| Mercado: demanda e histórico mensual | Verificado localmente, 2026-11-29 | `JOBSEARCH_PDF_SMOKE=1 bun run test`: 99 pruebas aprobadas. Con fuentes simuladas, 1.021 vacantes sin duplicarse al repetir la carga; Python pasó de #12 a #8 y volvió a #12 sin desaparecer del histórico. En navegador se comprobó el recorrido del ranking a la frase del anuncio en escritorio y móvil. La prueba no mide la cobertura real de los portales. |
 
 Agent operating rules:
 

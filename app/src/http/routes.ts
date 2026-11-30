@@ -15,6 +15,8 @@ import type { Store } from "../storage/database";
 import { parseSearchRequest } from "../services/search-contract";
 import { rankJobs, RankingService } from "../services/ranking";
 import { reportModel, renderReportHtml } from "../services/report";
+import { marketEvidence, marketJobSkills, marketReport } from "../services/market";
+import type { MarketCollection } from "../services/market-collection";
 
 const pendingRequests = new WeakMap<Store, Map<string, { hash: string; path: string; promise: Promise<unknown> }>>();
 
@@ -42,7 +44,7 @@ export function profileSources() {
     return { name, hash: hash(contents), contents, status: "source_declaration_not_approved", warnings: ["Leer la fuente no confirma sus afirmaciones. Revisa contribución, evidencia y redacción por idioma."] };
   });
 }
-export async function route(w: Workspace, request: Request, search: SearchCoordinator, schedules: Schedules): Promise<Response> {
+export async function route(w: Workspace, request: Request, search: SearchCoordinator, schedules: Schedules, market: MarketCollection): Promise<Response> {
   const url = new URL(request.url), path = url.pathname, parts = path.split("/").filter(Boolean);
   const documents = new Documents(w);
   const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
@@ -50,6 +52,12 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
   try {
     if (request.method === "GET") {
       if (path === "/api/health") return json({ status: "ready", schema_version: 1 });
+      if (path === "/api/market/settings") return json(market.settings());
+      if (path === "/api/market" || path === "/api/market/evidence") {
+        const filters = Object.fromEntries(url.searchParams);
+        return json(path === "/api/market" ? marketReport(w.store, filters) : marketEvidence(w.store, filters, text(filters.skill, "skill", false, 100)));
+      }
+      if (path.startsWith("/api/market/jobs/") && parts.length === 5 && parts[4] === "skills") return json(marketJobSkills(w.store, parts[3]!));
       if (path === "/api/profile/sources") return json(profileSources());
       if (path === "/api/contact") return json(w.contact());
       if (path === "/api/quality") return json(qualityReport(w));
@@ -113,6 +121,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       const inflight = pending.get(key);
       if (inflight) { if (inflight.hash !== requestHash) throw new AppError("IDEMPOTENCY_CONFLICT", "La acción en curso tiene otro contenido.", 409); return json(await inflight.promise, 201); }
       const operate = async () => {
+        if (path === "/api/market/refresh") return market.refresh(input);
         if (path === "/api/search-runs") {
           if (input.preset_id === undefined) parseSearchRequest(input, { requirePortalLocation: true });
           return search.run(input);
@@ -128,6 +137,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         return w.store.atomic(() => {
         let value: unknown;
         if (path === "/api/jobs") value = w.captureJob(input);
+        else if (path === "/api/market/settings") value = market.save(input);
         else if (path === "/api/contact") value = w.saveContact(input);
         else if (parts[1] === "jobs" && parts[3] === "language-review" && parts.length === 4) value = w.reviewJobLanguage(parts[2]!, input.language);
         else if (parts[1] === "jobs" && parts[3] === "duplicate-decisions" && parts.length === 4) value = w.duplicateDecision(parts[2]!, input);

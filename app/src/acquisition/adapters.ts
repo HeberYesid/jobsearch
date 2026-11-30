@@ -30,7 +30,7 @@ export type SourceJob = {
 const decodeXml = (value: string) => value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
 const stripMarkup = (value: string) => decodeXml(value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 
-export type FeedRecord = { id: string; title: string; description: string; url: string; posted_at: string | null; raw: string };
+export type FeedRecord = { id: string; title: string; description: string; url: string; posted_at: string | null; region: string | null; raw: string };
 
 /** Small, bounded RSS/Atom reader. It rejects DTD/entity expansion before reading tags. */
 export function parseFeed(xml: string, maxBytes = 8_000_000, maxDepth = 32): FeedRecord[] {
@@ -56,7 +56,7 @@ export function parseFeed(xml: string, maxBytes = 8_000_000, maxDepth = 32): Fee
     const postedRaw = read("pubDate") || read("published") || read("updated");
     const posted_at = postedRaw && Number.isFinite(Date.parse(postedRaw)) ? new Date(postedRaw).toISOString() : null;
     const id = read("guid") || read("id") || url || `feed-${index + 1}`;
-    return { id, title, description, url, posted_at, raw: match[0] };
+    return { id, title, description, url, posted_at, region: read("region") || read("job:region") || null, raw: match[0] };
   });
 }
 
@@ -105,7 +105,7 @@ export function normalize(source: SourceId, value: unknown): SourceJob[] {
   const policy = sources[source];
   if (typeof value === "string" && (policy.format === "rss" || value.trimStart().startsWith("<"))) {
     return parseFeed(value, policy.max_payload_bytes, policy.max_xml_depth).map(record => ({ source_id: record.id, title: record.title, company: null,
-      url: record.url, apply_url: null, text: record.description || record.title, location: null, salary: null, posted_at: record.posted_at,
+      url: record.url, apply_url: null, text: record.description || record.title, location: record.region, salary: null, posted_at: record.posted_at,
       language: "en", raw: record.raw, source_url: record.url, canonical_url: record.url }));
   }
   if (source === "remoteok") return array(value, 10_000).filter((entry, index) => {

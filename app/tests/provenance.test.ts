@@ -55,3 +55,18 @@ test("same employer requisition identity is a strong automatic identity", () => 
   const second = w.captureJob({ title: "Backend", company: "Synthetic", requisition_id: "REQ-42", text: "Two", language: "en", url: "https://two.example/42" }, { source: "two", recordId: "b", fetchedAt: "2026-11-11T11:00:00Z" });
   expect(second.id).toBe(first.id);
 });
+
+test("una URL antigua sin normalizar conserva precedencia sobre una identidad posterior", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-provenance-"));
+  const store = new Store(dir); resources.push({ store, dir });
+  const w = new Workspace(store);
+  const input = { title: "Desarrollo", text: "Texto de ejemplo", language: "es" };
+  const first = w.captureJob({ ...input, url: "https://old.example/1?utm_source=feed" });
+  delete first.canonical_url;
+  store.update("job", first);
+  const origin = { source: "feed", recordId: "otra", fetchedAt: "2026-11-01T12:00:00Z" };
+  const later = w.captureJob({ ...input, url: "https://another.example/2" }, origin);
+  expect(later.id).not.toBe(first.id);
+  expect(w.captureJob({ ...input, url: "https://old.example/1" }, origin).id).toBe(first.id);
+  expect(store.list("job")).toHaveLength(2);
+});

@@ -1,8 +1,17 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, openSync, writeFileSync, closeSync, unlinkSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import { canonicalUrl, type Job } from "../domain/jobs";
 
 export interface RecordValue { id: string; [key: string]: unknown }
+
+export type MarketJobLink = { id: string; canonical_id: string | null };
+export type MarketDateFields = {
+  id: string; job_id: string; observation_id: string | null; posted_at: string | null;
+  publication_precision: Job["publication_precision"] | null; captured_at: string | null; fetched_at: string | null;
+  legacy_posted_at: unknown; legacy_first_seen: unknown;
+};
+export type MarketJobText = Pick<Job, "id" | "title" | "company" | "source" | "language"> & { description: string };
 
 /** One owner per canonical directory; stale locks fail closed, never expire by age. */
 export class Store {
@@ -28,6 +37,20 @@ export class Store {
           parent_id TEXT REFERENCES records(id), created_at TEXT NOT NULL
         ); CREATE INDEX IF NOT EXISTS records_kind ON records(kind, created_at);
         CREATE INDEX IF NOT EXISTS records_parent ON records(parent_id);
+        CREATE INDEX IF NOT EXISTS source_cache_by_source ON records(json_extract(payload,'$.source')) WHERE kind='source_cache';
+        CREATE INDEX IF NOT EXISTS source_cache_by_date ON records(json_extract(payload,'$.fetched_at')) WHERE kind='source_cache';
+        CREATE INDEX IF NOT EXISTS job_identity ON records(json_extract(payload,'$.identity')) WHERE kind='job';
+        CREATE INDEX IF NOT EXISTS job_url ON records(json_extract(payload,'$.canonical_url')) WHERE kind='job';
+        CREATE INDEX IF NOT EXISTS job_apply_url ON records(json_extract(payload,'$.application_identity')) WHERE kind='job';
+        CREATE INDEX IF NOT EXISTS job_requisition ON records(json_extract(payload,'$.requisition_identity')) WHERE kind='job';
+        CREATE INDEX IF NOT EXISTS job_legacy_urls ON records(kind) WHERE kind='job' AND
+          ((json_extract(payload,'$.canonical_url') IS NULL AND json_extract(payload,'$.url') IS NOT NULL) OR
+           (json_extract(payload,'$.application_identity') IS NULL AND json_extract(payload,'$.apply_url') IS NOT NULL));
+        CREATE TABLE IF NOT EXISTS market_membership (
+          job_id TEXT NOT NULL REFERENCES records(id), search_id TEXT NOT NULL,
+          PRIMARY KEY (job_id, search_id)
+        ) WITHOUT ROWID;
+        CREATE INDEX IF NOT EXISTS market_membership_search ON market_membership(search_id);
         PRAGMA user_version=1;`);
       })();
     } catch (error) { this.db?.close(); closeSync(this.lock); unlinkSync(join(this.directory, "owner.lock")); throw error; }
@@ -51,6 +74,58 @@ export class Store {
     return value;
   }
   atomic<T>(fn: () => T): T { return this.db.transaction(fn)(); }
+  findMatchingJob(identity: string, url: string | null, applyUrl: string | null, requisition: string | null): Job | null {
+    // UNION keeps the lookups indexable. Preserve the earliest record when several identities match.
+    type Match = { rowid: number; payload: string };
+    const indexed = this.db.query<Match, [string, string | null, string | null, string | null]>(`
+      SELECT rowid,payload FROM records WHERE rowid IN (
+        SELECT rowid FROM records WHERE kind='job' AND json_extract(payload,'$.identity')=? UNION ALL
+        SELECT rowid FROM records WHERE kind='job' AND json_extract(payload,'$.canonical_url')=? UNION ALL
+        SELECT rowid FROM records WHERE kind='job' AND json_extract(payload,'$.application_identity')=? UNION ALL
+        SELECT rowid FROM records WHERE kind='job' AND json_extract(payload,'$.requisition_identity')=?
+      ) ORDER BY rowid LIMIT 1`).get(identity, url, applyUrl, requisition);
+    if (url || applyUrl) {
+      const legacy = this.db.query<Match, [number]>(`SELECT rowid,payload FROM records WHERE kind='job' AND rowid < ? AND
+        ((json_extract(payload,'$.canonical_url') IS NULL AND json_extract(payload,'$.url') IS NOT NULL) OR
+         (json_extract(payload,'$.application_identity') IS NULL AND json_extract(payload,'$.apply_url') IS NOT NULL)) ORDER BY rowid`);
+      for (const row of legacy.all(indexed?.rowid ?? Number.MAX_SAFE_INTEGER)) {
+        const job = JSON.parse(row.payload) as Job;
+        if ((url && job.url && canonicalUrl(job.url) === url) || (applyUrl && job.apply_url && canonicalUrl(job.apply_url) === applyUrl)) return job;
+      }
+    }
+    return indexed ? JSON.parse(indexed.payload) as Job : null;
+  }
+  marketMemberships() {
+    return this.db.query<{ job_id: string; search_id: string }, []>("SELECT job_id, search_id FROM market_membership").all();
+  }
+  marketJobsAddedAfter(searchId: string): Set<string> {
+    // Las actualizaciones de una vacante conservan su rowid aunque cambie captured_at.
+    const rows = this.db.query<{ id: string }, [string]>(`SELECT id FROM records WHERE kind='job'
+      AND rowid > (SELECT rowid FROM records WHERE kind='market_search' AND id=?)`).all(searchId);
+    return new Set(rows.map(row => row.id));
+  }
+  latestSourceSnapshot<T extends RecordValue>(source: string): T | null {
+    const row = this.db.query<{ payload: string }, [string]>(`SELECT payload FROM records WHERE kind='source_cache'
+      AND json_extract(payload,'$.source')=? ORDER BY rowid DESC LIMIT 1`).get(source);
+    return row ? JSON.parse(row.payload) as T : null;
+  }
+  *sourceSnapshotsSince<T extends RecordValue>(since: string, sourceIds: readonly string[]): Iterable<T> {
+    if (!sourceIds.length) return;
+    // Select only IDs first: each cached feed may be several MB. Load one body at a time.
+    const rows = this.db.query<{ id: string }, string[]>(`SELECT id FROM records WHERE kind='source_cache'
+      AND json_extract(payload,'$.fetched_at')>=? AND json_extract(payload,'$.source') IN (${sourceIds.map(() => "?").join(",")})
+      ORDER BY json_extract(payload,'$.fetched_at') DESC, rowid DESC`).all(since, ...sourceIds);
+    for (const { id } of rows) yield this.get<T>("source_cache", id)!;
+  }
+  addMarketMembership(jobId: string, searchId: string): void {
+    this.db.query("INSERT INTO market_membership (job_id, search_id) VALUES (?, ?) ON CONFLICT DO NOTHING").run(jobId, searchId);
+  }
+  replaceMarketMembership(searchId: string, jobIds: string[]): void {
+    this.atomic(() => {
+      this.db.query("DELETE FROM market_membership WHERE search_id=?").run(searchId);
+      for (const jobId of jobIds) this.addMarketMembership(jobId, searchId);
+    });
+  }
   /** Synchronous callback pauses the single writer; ownership remains held throughout. */
   offlineSnapshot<T>(copy: () => T): T {
     if (this.db.inTransaction) throw new Error("BACKUP_DURING_TRANSACTION");
@@ -61,6 +136,36 @@ export class Store {
       this.db = new Database(join(this.directory, "app.sqlite"), { strict: true });
       this.db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     }
+  }
+  marketJobLinks(): MarketJobLink[] {
+    return this.db.query<MarketJobLink, []>(`SELECT id, json_extract(payload, '$.canonical_id') AS canonical_id
+      FROM records WHERE kind='job' ORDER BY rowid`).all();
+  }
+  marketJobDates(jobIds: readonly string[]): MarketDateFields[] {
+    if (!jobIds.length) return [];
+    return this.db.query<MarketDateFields, [string]>(`WITH selected AS (SELECT value AS id FROM json_each(?)),
+      observations AS (
+        SELECT row.id, row.payload, selected.id AS job_id FROM selected JOIN records row ON row.id=selected.id AND row.kind='job'
+        UNION ALL
+        SELECT row.id, row.payload, selected.id AS job_id FROM selected JOIN records row ON row.parent_id=selected.id AND row.kind='observation'
+      ) SELECT id, job_id, json_extract(payload, '$.observation_id') AS observation_id,
+        json_extract(payload, '$.posted_at') AS posted_at, json_extract(payload, '$.publication_precision') AS publication_precision,
+        json_extract(payload, '$.captured_at') AS captured_at, json_extract(payload, '$.fetched_at') AS fetched_at,
+        CASE WHEN json_type(payload, '$.raw.legacy.posted_at')='text' THEN json_extract(payload, '$.raw.legacy.posted_at') END AS legacy_posted_at,
+        CASE WHEN json_type(payload, '$.raw.legacy.first_seen')='text' THEN json_extract(payload, '$.raw.legacy.first_seen') END AS legacy_first_seen
+      FROM observations`).all(JSON.stringify(jobIds));
+  }
+  marketJobTexts(jobIds: readonly string[]): MarketJobText[] {
+    if (!jobIds.length) return [];
+    return this.db.query<MarketJobText, [string]>(`SELECT job.id,
+      json_extract(job.payload, '$.title') AS title, json_extract(job.payload, '$.company') AS company,
+      json_extract(job.payload, '$.source') AS source, json_extract(job.payload, '$.language') AS language,
+      CASE WHEN json_type(observation.payload, '$.raw.legacy') = 'object' THEN
+        CASE WHEN json_type(observation.payload, '$.raw.legacy.description') = 'text'
+          THEN json_extract(observation.payload, '$.raw.legacy.description') ELSE '' END
+      ELSE json_extract(job.payload, '$.text') END AS description
+      FROM json_each(?) AS selected JOIN records job ON job.id=selected.value AND job.kind='job'
+      LEFT JOIN records observation ON observation.id=json_extract(job.payload, '$.observation_id') AND observation.kind='observation'`).all(JSON.stringify(jobIds));
   }
   counts(): Record<string, number> {
     return Object.fromEntries(this.db.query<{kind: string; count: number}, []>("SELECT kind, count(*) AS count FROM records GROUP BY kind").all().map(r => [r.kind, r.count]));

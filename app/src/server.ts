@@ -5,17 +5,20 @@ import { Workspace } from "./services/workspace";
 import { route } from "./http/routes";
 import { SearchCoordinator } from "./services/search";
 import { Schedules } from "./services/schedules";
+import { MarketCollection } from "./services/market-collection";
 import type { Transport } from "./acquisition/http";
 
 export function startServer(options: { dataDir?: string; port?: number; fallbackOnOccupied?: boolean; sourceTransport?: Transport } = {}) {
   const preferredPort = options.port ?? 3210;
   if (!Number.isInteger(preferredPort) || preferredPort < 0 || preferredPort > 65535) throw new Error("JOBSEARCH_PORT debe ser un entero entre 0 y 65535.");
   const store = new Store(options.dataDir ?? defaultDataDir);
-  const workspace = new Workspace(store);
-  const search = new SearchCoordinator(workspace, { fetch: options.sourceTransport });
-  const schedules = new Schedules(store, search);
+  let schedules: Schedules, market: MarketCollection;
   let server: ReturnType<typeof Bun.serve>;
   try {
+    const workspace = new Workspace(store);
+    const search = new SearchCoordinator(workspace, { fetch: options.sourceTransport });
+    schedules = new Schedules(store, search);
+    market = new MarketCollection(workspace, search);
     for (let port = preferredPort; ; port++) {
       try {
         server = Bun.serve({
@@ -29,7 +32,9 @@ export function startServer(options: { dataDir?: string; port?: number; fallback
                 request.headers.get("sec-fetch-site") === "cross-site") {
               return Response.json({ error: { code: "FORBIDDEN_ORIGIN", message: "Acceso local rechazado.", retryable: false } }, { status: 403 });
             }
-            return route(workspace, request, search, schedules);
+            // La actualización puede esperar varias fuentes en serie (15 s por fuente).
+            if (request.method === "POST" && url.pathname === "/api/market/refresh") server.timeout(request, 120);
+            return route(workspace, request, search, schedules, market);
           },
         });
         break;
@@ -41,7 +46,8 @@ export function startServer(options: { dataDir?: string; port?: number; fallback
     }
   } catch (error) { store.close(); throw error; }
   schedules.start();
-  return { store, url: server.url.toString(), async close() { await schedules.close(); await server.stop(false); store.close(); } };
+  market.start();
+  return { store, url: server.url.toString(), async close() { await Promise.all([market.close(), schedules.close()]); await server.stop(false); store.close(); } };
 }
 
 if (import.meta.main) {

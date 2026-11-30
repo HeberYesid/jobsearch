@@ -19,8 +19,8 @@ test("the documented production start command serves built assets from the packa
     const script = html.match(/src="([^"]+\.js[^"]*)"/);
     expect(script).not.toBeNull();
     expect((await fetch(new URL(script![1]!, url))).status).toBe(200);
-    // La interfaz conserva sus seis destinos y sirve la tipografía sin peticiones externas.
-    for (const view of ["jobs", "search", "applications", "profile", "outcomes", "tools"]) {
+    // Los destinos principales y la tipografía se sirven desde el paquete local.
+    for (const view of ["jobs", "search", "market", "applications", "profile", "outcomes", "tools"]) {
       expect(html).toContain(`data-view="${view}"`);
     }
     expect(html).toContain('href="#page-title"');

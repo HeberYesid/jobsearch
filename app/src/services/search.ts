@@ -1,5 +1,5 @@
 import { AppError, array, hash, id, now, object, strings, text } from "../contracts";
-import { SourceError, SourceHttp, type Transport } from "../acquisition/http";
+import { SourceError, SourceHttp, type SourceSnapshot, type Transport } from "../acquisition/http";
 import { sources, type SourceId } from "../acquisition/registry";
 import { portalAdapters, type PortalJob } from "../acquisition/portal-contract";
 import type { Workspace } from "./workspace";
@@ -10,7 +10,7 @@ export class SearchCoordinator {
   private running = false;
   private http: SourceHttp;
   private shutdown = new AbortController();
-  private active?: Promise<SearchRun>;
+  private active?: Promise<unknown>;
   private readonly transport: Transport;
   private readonly clock: () => number;
   get isBusy() { return this.running; }
@@ -51,17 +51,43 @@ export class SearchCoordinator {
   run(value: unknown): Promise<SearchRun> {
     if (this.shutdown.signal.aborted) return Promise.reject(new AppError("SERVICE_STOPPING"));
     if (this.running) return Promise.reject(new AppError("SEARCH_BUSY", "Ya hay una búsqueda en curso.", 409));
-    this.active = this.execute(value); return this.active;
+    const run = this.execute(value); this.active = run; return run;
+  }
+  collectMarketSnapshots(selected: readonly SourceId[], signal: AbortSignal): Promise<SourceRun[]> {
+    if (this.shutdown.signal.aborted) return Promise.reject(new AppError("SERVICE_STOPPING"));
+    if (this.running) return Promise.reject(new AppError("SEARCH_BUSY", "Ya hay una búsqueda en curso.", 409));
+    this.running = true;
+    const run = this.executeMarketSnapshots(selected, signal).finally(() => { this.running = false; });
+    this.active = run;
+    return run;
+  }
+  private async executeMarketSnapshots(selected: readonly SourceId[], signal: AbortSignal): Promise<SourceRun[]> {
+    const results: SourceRun[] = [];
+    for (const source of selected) {
+      try {
+        if (signal.aborted) throw new SourceError("CANCELED", "canceled");
+        const status = this.sourceStatus(source);
+        if (status) throw new SourceError(status === "blocked" ? "SOURCE_BLOCKED" : "SOURCE_REQUIRES_USER_ACTION", status);
+        const snapshot = await this.http.snapshot(source, signal);
+        results.push({ source, status: snapshot.jobs.length ? "success" : "success_empty", count: snapshot.jobs.length, from_cache: snapshot.from_cache, fetched_at: snapshot.fetched_at, code: null, next_allowed_at: null });
+      } catch (error) {
+        results.push({ source, status: error instanceof SourceError ? error.outcome : "failed", count: 0, from_cache: false, fetched_at: null, code: error instanceof AppError ? error.code : "SOURCE_FAILED", next_allowed_at: error instanceof SourceError ? error.nextAllowedAt : null });
+      }
+    }
+    return results;
   }
   async close() { this.shutdown.abort(); await this.active?.catch(() => undefined); }
   status() {
-    return Object.values(sources).map(source => ({ ...source,
-      schedulable: this.autoEligible(source.id),
-      user_action_required: this.sourceStatus(source.id) === "requires_user_action",
-      blocked_pending_review: this.w.store.list("source_block").filter(b => b.source === source.id && b.policy_version === source.version).at(-1) ?? null,
-      last_attempt: this.w.store.list("http_attempt").filter(a => a.source === source.id).at(-1) ?? null,
-      last_snapshot: this.w.store.list("source_cache").filter(c => c.source === source.id).map(c => ({ fetched_at: c.fetched_at, raw_hash: c.raw_hash })).at(-1) ?? null,
-    }));
+    return Object.values(sources).map(source => {
+      const latest = this.w.store.latestSourceSnapshot<SourceSnapshot>(source.id);
+      return { ...source,
+        schedulable: this.autoEligible(source.id),
+        user_action_required: this.sourceStatus(source.id) === "requires_user_action",
+        blocked_pending_review: this.w.store.list("source_block").filter(b => b.source === source.id && b.policy_version === source.version).at(-1) ?? null,
+        last_attempt: this.w.store.list("http_attempt").filter(a => a.source === source.id).at(-1) ?? null,
+        last_snapshot: latest ? { fetched_at: latest.fetched_at, raw_hash: latest.raw_hash } : null,
+      };
+    });
   }
   /** Validate a detail request and return a stored observation when available.
    * Portal adapters can hydrate this shape in a later phase; keeping the

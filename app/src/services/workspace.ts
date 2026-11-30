@@ -176,7 +176,7 @@ export class Workspace {
     const requisitionId = text(input.requisition_id ?? input.job_id, "requisition_id", true, 200) || null;
     const requisitionIdentity = requisitionId ? `${(text(input.company, "company", true, 500) || "").trim().toLowerCase()}:${requisitionId}` : null;
     const identity = provenance ? `${provenance.source}:${provenance.recordId}` : sourceCanonical ?? applicationIdentity ?? requisitionIdentity ?? `manual:${id()}`;
-    const existing = this.store.list<Job>("job").find(j => j.identity === identity || !!sourceCanonical && (!!j.canonical_url && j.canonical_url === sourceCanonical || !!j.url && canonicalUrl(j.url) === sourceCanonical) || !!applicationIdentity && (j.application_identity === applicationIdentity || !!j.apply_url && canonicalUrl(j.apply_url) === applicationIdentity) || !!requisitionIdentity && j.requisition_identity === requisitionIdentity);
+    const existing = this.store.findMatchingJob(identity, sourceCanonical, applicationIdentity, requisitionIdentity);
     if (provenance && existing && existing.fetched_at === provenance.fetchedAt && (existing.input_hash === hash(input) || input.language_reviewed !== true && existing.language_status === "candidate_selected" && existing.text === input.text)) return existing;
     const preserveReviewedLanguage = !!provenance && input.language_reviewed !== true && existing?.language_status === "candidate_selected" && existing.text === input.text;
     const posted = text(input.posted_at, "posted_at", true, 40) || null;

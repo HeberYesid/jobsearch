@@ -10,6 +10,9 @@ import type { Schedule } from "../services/schedules";
 import type { Artifact } from "../services/documents";
 import type { RenderReport } from "../services/pdf";
 import { initializeTheme } from "./theme";
+import { displayTime, disclosure, el } from "./elements";
+import { createMarketApi } from "./market-api";
+import { marketView, jobSkillsView } from "./market";
 
 initializeTheme();
 
@@ -19,6 +22,7 @@ const title = document.querySelector<HTMLElement>("#page-title")!;
 const navPaths: Record<string, string> = {
   jobs: "M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5",
   search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
+  market: "M3 20h18 M5 16l5-6 4 3 5-8 M15 5h4v4",
   applications: "M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v3h4v-3",
   profile: "M20 21v-2a8 8 0 0 0-16 0v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
   outcomes: "M4 20h17 M7 16v-5 M12 16V4 M17 16V8",
@@ -32,16 +36,13 @@ document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(node => 
 let profiles: Profile[] = [];
 const labels: Record<string, string> = { preparing: "En preparación", saved: "Guardada", ready_for_review: "Lista para revisar", ready_to_submit: "Lista para enviar", submitted: "Enviada", interview: "Entrevista", offer: "Oferta", rejected: "Rechazada", withdrawn: "Retirada", closed_without_submission: "Cerrada sin envío", note: "Nota", next_action: "Siguiente paso", download: "Descarga local", open_link: "Enlace abierto", reply: "Respuesta recibida", interview_round: "Ronda de entrevista", declared: "Declarada", artifact_observed: "Artefacto observado", run_observed: "Ejecución observada", conflicted: "Con evidencia contradictoria", unresolved: "Sin resolver" };
 const label = (value: string) => labels[value] ?? value;
-const displayTime = (value: string | null) => value ? new Date(value).toLocaleString("es-CO", { timeZone: "America/Bogota" }) : "Sin definir";
 async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api/${path}`, body === undefined ? undefined : { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(body) });
   const value = await response.json();
   if (!response.ok) throw new Error(value.error?.message ?? "No se pudo completar la acción.");
   return value as T;
 }
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node;
-}
+const marketApi = createMarketApi(api);
 function button(text: string, action: () => unknown) {
   const node = el("button", text); node.type = "button";
   node.addEventListener("click", () => { void busy(node, action); }); return node;
@@ -95,7 +96,6 @@ function checkbox(f: HTMLElement, name: string, caption: string, required = fals
   input.type = "checkbox"; input.id = `check-${crypto.randomUUID()}`; input.name = name; input.required = required; l.htmlFor = input.id;
   wrapper.append(input, l); f.insertBefore(wrapper, f.lastElementChild); return input;
 }
-function disclosure(caption: string, ...contents: Node[]) { const d = el("details"), s = el("summary", caption); d.append(s, ...contents); return d; }
 function jsonView(value: unknown) { return el("pre", JSON.stringify(value, null, 2), "source"); }
 function badge(text: string, tier?: string) {
   const node = el("span", text, "job-state"); if (tier) node.dataset.tier = tier; return node;
@@ -165,7 +165,7 @@ async function jobDetail(jobId: string) {
   if (job.url) actions.append(anchor(job.url, "Publicación original"));
   if (job.apply_url && job.apply_url !== job.url) actions.append(anchor(job.apply_url, "Enlace de postulación"));
   const publication = el("pre", job.text, "source"); publication.lang = job.language;
-  panel.append(actions, el("h3", "Publicación"), publication);
+  panel.append(actions, jobSkillsView(marketApi, job.id, job.language), el("h3", "Publicación"), publication);
   heading.focus({ preventScroll: true });
   if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
   if (job.language_status === "pending_review") {
@@ -584,7 +584,7 @@ async function outcomeView() {
   await render(14);
 }
 async function show(view: string) {
-  const views: Record<string, [string, () => Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
+  const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); })], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
   const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;
   document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   root.dataset.view = view; status.textContent = ""; root.setAttribute("aria-busy", "true");

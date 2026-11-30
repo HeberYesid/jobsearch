@@ -14,6 +14,16 @@ AI Job Search es un espacio local para organizar una búsqueda laboral con evide
 - crear y verificar respaldos privados;
 - consultar resultados descriptivos de la búsqueda.
 
+### Mercado: decidir qué aprender
+
+Abre **Mercado** para ver las diez habilidades técnicas más mencionadas en tus búsquedas. Puedes cambiar de mes o de búsqueda, consultar **Idiomas** e **Interpersonales**, o filtrar las habilidades que no figuran en tu perfil aprobado. El puesto se mantiene al filtrar. Elige una habilidad para ver su trayectoria y las frases de las ofertas que explican su conteo. También puedes consultar estas frases desde la ficha de una vacante.
+
+Por ejemplo, **30 de 100 · 30 %** significa que 30 vacantes únicas de esa muestra mencionan la habilidad. No significa que las 30 la exijan. Se reconocen términos y variantes en español e inglés; un término que el catálogo no reconozca no aparecerá. Una oferta que mencione Python varias veces o coincida con dos búsquedas sigue contando una sola vez en la vista conjunta.
+
+En la configuración de Mercado puedes cambiar las búsquedas iniciales, añadir otras y activar la actualización diaria. Para la primera carga, pulsa **Actualizar ahora**: se aprovechan las vacantes guardadas y las publicaciones que las fuentes admitidas todavía exponen. El histórico inicial de tres meses tiene cobertura parcial. La base puede superar las 1.000 ofertas y muestra rankings antes de llegar a esa cantidad. El volumen real depende de tus criterios y de las fuentes, que conservan sus límites y periodos de espera.
+
+El mes corresponde a la **publicación**; si no se conoce, se usa la primera vez que se encontró la vacante. Una oferta descubierta tarde puede cambiar un mes anterior. Compara los porcentajes junto con el tamaño de cada muestra y revisa si cambiaste tus búsquedas. La actualización diaria requiere que la aplicación esté en ejecución; al volver a abrirla intenta recuperar la actualización pendiente.
+
 La aplicación no confirma por sí sola que una afirmación sea verdadera, no inventa experiencia y no envía formularios a empleadores.
 
 ## 2. Datos y privacidad
