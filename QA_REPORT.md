@@ -2,6 +2,10 @@
 
 **Fecha:** 2026-11-11
 
+Informe histórico de esa revisión. Para una comprobación en la versión actual,
+usa los comandos de [SETUP.md](SETUP.md#personal-local-workspace); los conteos
+de este informe corresponden a las ejecuciones fechadas que describe.
+
 **Alcance:** aplicación local `app/`, UI HTTP en loopback, perfil, vacantes, búsqueda, postulaciones, documentos, resultados, importación y respaldos.
 
 ## Verificación posterior del EPERM — 2026-11-12
@@ -31,7 +35,7 @@ sus bloqueos de Bun y build quedan superados por esta verificación.
 
 Se ejecutaron pruebas automáticas y una prueba exploratoria de extremo a extremo en un directorio temporal. La UI no produjo errores de consola durante la exploración.
 
-Resultado automático más reciente:
+Resultado automático del 2026-11-11:
 
 - **45 pruebas exitosas**
 - **1 prueba omitida:** smoke opcional de compilación TeX

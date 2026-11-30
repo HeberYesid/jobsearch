@@ -2,14 +2,21 @@
 
 Framework for AI-assisted job search: scrape postings, evaluate fit, draft tailored CV + cover letter in LaTeX, and ATS-check the output. Adapted from [ai-job-search](https://github.com/MadsLorentzen/ai-job-search) for OpenCode + the LatAm market.
 
-## Workflow
+## Aplicación local
+
+La app en `app/` ofrece interfaz web y CLI sobre el mismo servicio local. Consulta
+[SETUP.md](SETUP.md#personal-local-workspace) para el arranque con Bun 1.3.14 y
+[MANUAL_USUARIO.md](MANUAL_USUARIO.md) para el flujo actual. Sus datos privados
+usan `job_scraper/local/` por defecto.
+
+## Workflow anterior de OpenCode
 
 ```
 /setup  →  /scrape  →  /apply
 ```
 
 1. **`/setup`** — Build your candidate profile (3 paths: `documents/` folder, paste CV, or guided interview). Output lands in `profile/` (gitignored).
-2. **`/scrape`** — Search all configured portal skills (including LinkedIn, freehire, Arc, GetOnBoard, RemoteOK, Remotive, Indeed, Glassdoor, Google ATS, and FlexJobs). Results land in `job_scraper/` (gitignored), deduplicated and ranked by fit.
+2. **`/scrape`** — Busca a través del servicio local en las fuentes que admite el registro. Revisa los requisitos en la app antes de valorar el encaje. El [comando](.opencode/commands/scrape.md) conserva el flujo anterior como referencia.
 3. **`/apply`** — Given a posting (URL or text): evaluate fit, draft CV + cover letter in LaTeX, spawn a reviewer subagent, compile PDFs, and run an ATS check.
 
 ## Honesty Rules (non-negotiable)

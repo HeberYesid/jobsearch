@@ -1,28 +1,38 @@
 # Setup Guide
 
-## Prerequisites
+## Personal local workspace
 
-### Personal local workspace
-
-Only Bun **1.3.14** is required for the local app. No OpenCode, OpenSpec,
-API key, paid service, or LaTeX installation is required for its manual flow.
+Instala [Bun](https://bun.sh/) **1.3.14** y comprueba la versión con `bun --version`.
+Para arrancar y usar el flujo manual no necesitas OpenCode, OpenSpec, claves
+de API ni LaTeX. Ejecuta estos comandos desde la raíz del repositorio:
 
 ```powershell
 cd app
 bun install --frozen-lockfile --ignore-scripts
-bun test
-bun run typecheck
 bun run build
 bun run start
 ```
 
-Open `http://127.0.0.1:3210`. `bun run dev` starts directly from source.
-Private data lives in `job_scraper/local/`, independent of shell location.
-Use `JOBSEARCH_PORT` for another port and `JOBSEARCH_DATA_DIR` for disposable
-tests. Keep real data in the default ignored location. Close with Ctrl+C.
-One process owns each data directory, regardless of port. A stale `owner.lock`
-fails closed: inspect its PID and verify the previous process is no longer
-active before removing that exact lock. Never delete an active owner's lock.
+Abre la dirección que aparece después de `Local workspace:`. El puerto habitual
+es `3210`; si está ocupado, el servidor intenta usar uno de los 20 siguientes.
+Para comprobar que está listo, añade `/api/health` a esa dirección (por ejemplo,
+[http://127.0.0.1:3210/api/health](http://127.0.0.1:3210/api/health)): la respuesta
+debe incluir `"status": "ready"`. Deja la terminal abierta y cierra con `Ctrl+C`.
+
+- **Desde el código fuente:** ejecuta `bun run dev` desde `app/` después de
+  instalar las dependencias. No necesitas compilar.
+- **Comprobaciones opcionales:** desde `app/`, ejecuta `bun run test` y
+  `bun run typecheck`. No hacen falta para iniciar la app.
+- **Puerto:** fija `$env:JOBSEARCH_PORT = '3211'` en PowerShell antes de arrancar
+  para solicitar otro puerto. Si usas la CLI, configura en su terminal el
+  puerto efectivo que imprimió el servidor.
+- **Datos:** por defecto se guardan en `job_scraper/local/` dentro del repositorio,
+  fuera de Git. Para una prueba, fija `JOBSEARCH_DATA_DIR` a una ruta absoluta
+  distinta. Esto separa el almacenamiento, pero **Revisar archivos existentes
+  del perfil** sigue leyendo `profile/` del repositorio.
+- **Bloqueo:** solo un proceso puede abrir cada directorio de datos, incluso con
+  puertos distintos. Si queda un `owner.lock`, verifica que el proceso del PID
+  registrado ya terminó antes de eliminar ese archivo concreto.
 
 Start with **Mi perfil**: review the existing source files and reconciliation
 notice, then approve only defensible claims and each available language variant.
@@ -45,7 +55,7 @@ with their TeX packages/fonts already installed. The app disables shell escape
 and MiKTeX package installation. CV uses a controlled single-column template
 compatible with Lua safer mode; letters reuse `cover_letters/cover.cls`.
 Compile, extraction, literal supported-keyword coverage, page budget and visual
-review are separate checks. A synthetic PDF smoke can be run explicitly:
+review are separate checks. A synthetic PDF smoke can be run from `app/`:
 
 ```powershell
 $env:JOBSEARCH_PDF_SMOKE = '1'
@@ -68,6 +78,10 @@ initially off; choose 6, 12 or 24 hours and enable it explicitly. The PC and app
 must remain running; no OS service is installed. Missed intervals coalesce instead
 of producing a burst of requests.
 
+**Mercado** muestra tendencias y las ofertas que respaldan sus conteos. En
+**Configurar búsquedas y actualización diaria** puedes habilitar las consultas de
+red y la actualización diaria. Ambas están desactivadas en un espacio nuevo.
+
 **Importar y respaldar** previews assisted `.eml`, HTML, text, URL and JSON source
 captures as well as legacy JSON/CSV. It detects ATS links, keeps source and
 application URLs separate, and requires confirmation for missing fields. Legacy
@@ -86,8 +100,9 @@ For reproducibility from the repository root, run
 current source into `app/.scratch/`, performs frozen installs and checks the app
 plus all eleven CLI packages without copying private data or ignored dependencies.
 
-The sections below describe the legacy assistant/template workflow. OpenSpec
-is historical and is not required for this initiative.
+## Flujo anterior de OpenCode (opcional)
+
+Las secciones siguientes corresponden a los comandos y plantillas de OpenCode.
 
 ### Required
 
@@ -118,20 +133,20 @@ choco install poppler -y
 
 If poppler is not installed, `/apply` runs the ATS check in degraded mode (visual keyword review instead of text-layer extraction).
 
-## Verification
+### Verification
 
 Verify all tools are installed and accessible:
 
 ```powershell
 node --version     # v20+
-bun --version      # any recent version
+bun --version      # 1.3.14 si también vas a usar la app local
 openspec --version # @fission-ai/openspec
 lualatex --version # MiKTeX / TeX Live
 xelatex --version  # MiKTeX / TeX Live
 pdftotext -v       # poppler (optional)
 ```
 
-## First Run
+### First Run
 
 1. **Build your profile** — run `/setup` in OpenCode:
    - **Path A**: Drop your CV, LinkedIn export, diplomas, references in `documents/` subfolders, then run `/setup`
@@ -140,16 +155,9 @@ pdftotext -v       # poppler (optional)
 
    Output lands in `profile/` (gitignored — your personal data never gets committed).
 
-2. **Search for jobs** — run `/scrape`:
-   ```
-   /scrape                    # uses top 3 search categories from your profile
-   /scrape broad              # runs all search categories
-   /scrape data science       # focuses on a specific category
-   /scrape --query "Bun developer" --location "Remote" --jobage 7
-                              # one-run overrides; profile remains unchanged
-
-   /export-jobs               # export accumulated history to XLSX
-   ```
+2. **Busca vacantes** — inicia la app y usa [`/scrape`](.opencode/commands/scrape.md)
+   con el servicio local. `/export-jobs` exporta el historial anterior a XLSX;
+   las vacantes de la base local no se incluyen en ese archivo.
 
 3. **Apply to a posting** — run `/apply`:
    ```
@@ -159,13 +167,13 @@ pdftotext -v       # poppler (optional)
 
    `/apply` will: evaluate fit (7 dimensions) → draft CV + cover letter in LaTeX → spawn a reviewer subagent → revise → compile PDFs → run ATS check.
 
-## Fonts (LaTeX)
+### Fonts (LaTeX)
 
 The CV and cover letter templates use **Lato** and **Raleway** fonts. Download them from Google Fonts and install system-wide, or place `.ttf` files in `cover_letters/OpenFonts/`. The templates use `IfFontExistsTF` fallback — if the fonts are missing, compilation still succeeds with default sans-serif.
 
-## Troubleshooting
+### Troubleshooting
 
 - **`lualatex` not found**: Ensure MiKTeX is installed and its bin directory is in your PATH. On Windows, run `Refresh-Path` or restart your terminal after installing.
 - **`pdftotext` not found**: Install poppler (`choco install poppler -y`). The ATS check will work in degraded mode without it.
 - **LaTeX compilation fails**: Check the `.log` file in the same directory as the `.tex` file. Common issues: missing packages (MiKTeX auto-installs on first run — allow it), font issues (templates have fallback).
-- **`bun` command not found**: Install from [bun.sh](https://bun.sh/). The scraper CLIs require Bun to run. Without Bun, `/scrape` falls back to WebSearch.
+- **`bun` no se reconoce**: instala [Bun](https://bun.sh/) y vuelve a abrir la terminal. `/scrape` necesita que el servicio local esté en ejecución.

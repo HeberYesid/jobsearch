@@ -6,7 +6,7 @@ AI Job Search es un espacio local para organizar una búsqueda laboral con evide
 
 - conservar un perfil bilingüe con versiones y fuentes;
 - guardar vacantes manualmente y revisar su idioma, ubicación y datos faltantes;
-- consultar Remotive y Remote OK respetando caché, pausas y límites;
+- consultar Remotive, Remote OK y We Work Remotely respetando caché, pausas y límites;
 - comparar requisitos con afirmaciones aprobadas del perfil;
 - preparar CV, carta o notas de entrevista con redacción sustentada;
 - registrar preparación, envío y respuestas sin enviar postulaciones automáticamente;
@@ -20,7 +20,7 @@ Abre **Mercado** para ver las diez habilidades técnicas más mencionadas en tus
 
 Por ejemplo, **30 de 100 · 30 %** significa que 30 vacantes únicas de esa muestra mencionan la habilidad. No significa que las 30 la exijan. Se reconocen términos y variantes en español e inglés; un término que el catálogo no reconozca no aparecerá. Una oferta que mencione Python varias veces o coincida con dos búsquedas sigue contando una sola vez en la vista conjunta.
 
-En la configuración de Mercado puedes cambiar las búsquedas iniciales, añadir otras y activar la actualización diaria. Para la primera carga, pulsa **Actualizar ahora**: se aprovechan las vacantes guardadas y las publicaciones que las fuentes admitidas todavía exponen. El histórico inicial de tres meses tiene cobertura parcial. La base puede superar las 1.000 ofertas y muestra rankings antes de llegar a esa cantidad. El volumen real depende de tus criterios y de las fuentes, que conservan sus límites y periodos de espera.
+En **Configurar búsquedas y actualización diaria** puedes cambiar las búsquedas iniciales, añadir otras y activar las consultas de red o la actualización diaria. Las dos opciones vienen desactivadas. **Actualizar ahora** aprovecha las vacantes guardadas; con las consultas de red habilitadas, también busca publicaciones que las fuentes admitidas todavía exponen. El histórico inicial de tres meses tiene cobertura parcial. La base puede superar las 1.000 ofertas y muestra rankings antes de llegar a esa cantidad. El volumen real depende de tus criterios y de las fuentes, que conservan sus límites y periodos de espera.
 
 El mes corresponde a la **publicación**; si no se conoce, se usa la primera vez que se encontró la vacante. Una oferta descubierta tarde puede cambiar un mes anterior. Compara los porcentajes junto con el tamaño de cada muestra y revisa si cambiaste tus búsquedas. La actualización diaria requiere que la aplicación esté en ejecución; al volver a abrirla intenta recuperar la actualización pendiente.
 
@@ -52,36 +52,10 @@ La ausencia de TeX no impide preparar o exportar el contenido en texto.
 
 ## 4. Iniciar y cerrar
 
-Desde la raíz del repositorio:
-
-```powershell
-cd app
-bun install --frozen-lockfile --ignore-scripts
-bun test
-bun run typecheck
-bun run dev
-```
-
-Abre `http://127.0.0.1:3210`.
-
-El arranque usa siempre `3210` (o el puerto indicado en `JOBSEARCH_PORT`). Solo si está ocupado prueba los siguientes, hasta 20 puertos adicionales, e informa la dirección efectiva en la consola. Otros errores no cambian el puerto. Si usa un puerto alternativo, configura ese mismo `JOBSEARCH_PORT` para la CLI. No abras instancias adicionales para revisar cambios: reinicia la existente. El puerto `0` queda reservado para pruebas con asignación automática.
-
-Para usar otra carpeta temporal y otro puerto:
-
-```powershell
-$env:JOBSEARCH_DATA_DIR = "$env:TEMP\jobsearch-prueba"
-$env:JOBSEARCH_PORT = "3217"
-bun run dev
-```
-
-Cierra con `Ctrl+C`. Solo debe existir un proceso por carpeta de datos. Si aparece un bloqueo por `owner.lock`, comprueba primero que el proceso anterior ya terminó y elimina únicamente el bloqueo de esa carpeta.
-
-Para ejecutar la versión compilada:
-
-```powershell
-bun run build
-bun run start
-```
+Sigue [los pasos de instalación y arranque](SETUP.md#personal-local-workspace).
+Abre la dirección que imprime la terminal, normalmente `http://127.0.0.1:3210`.
+Para cerrar la app, pulsa `Ctrl+C` en la terminal del servidor. La guía de arranque
+también explica cómo elegir un puerto o separar los datos para una prueba.
 
 ## 5. Primer recorrido recomendado
 
