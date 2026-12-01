@@ -1,5 +1,7 @@
 export const stages = ["saved", "preparing", "ready_for_review", "ready_to_submit", "submitted", "interview", "offer", "rejected", "withdrawn", "closed_without_submission"] as const;
 export type Stage = typeof stages[number];
+export const deliveryKinds = ["cv", "cover_letter", "portfolio", "form_answers", "other"] as const;
+export type DeliveryItem = { kind: typeof deliveryKinds[number]; description: string; ready: boolean };
 export type Application = {
   id: string; vacancy_id: string; observation_id: string; stage: Stage;
   profile_version: string | null; created_at: string; next_action: string | null; due_at: string | null;

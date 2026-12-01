@@ -2,7 +2,7 @@ import { AppError, array, choice, hash, id, identifier, now, object, strings, te
 import type { Profile } from "./profile";
 import { eligible, uniqueIds } from "./profile";
 import type { Job } from "./jobs";
-export const rulesVersion = "deterministic-v2";
+export const rulesVersion = "deterministic-v3";
 export type RequirementResult = {
   id: string; text: string; locator: string; category: string; priority: "required" | "preferred" | "unclear";
   outcome: "supported" | "partially_supported" | "gap_confirmed" | "unknown" | "conflicted" | "not_applicable";
@@ -17,11 +17,25 @@ export type Evaluation = {
   tier: "recommended" | "needs_information" | "stretch" | "low_fit" | "blocked"; reasons: string[]; stale: boolean;
   [key: string]: unknown;
 };
+function quoteText(value: string) { return value.normalize("NFC").replace(/\s+/gu, " ").trim(); }
+
+export function checkRequirementQuotes(job: Job, requirements: unknown[]): (Record<string, unknown> & { text: string })[] {
+  const posting = quoteText(job.text);
+  return requirements.map((value, index) => {
+    const requirement = object(value), quote = text(requirement.text, "requirement_text");
+    const literal = quoteText(quote).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    if (!new RegExp(`(?<![\\p{L}\\p{N}_])${literal}(?![\\p{L}\\p{N}_])`, "u").test(posting)) {
+      throw new AppError("REQUIREMENT_QUOTE_NOT_FOUND", `La cita del requisito ${index + 1} no aparece en la publicación. Copia la frase tal como aparece en el texto original.`);
+    }
+    return { ...requirement, text: quote };
+  });
+}
+
 export function evaluateRequirements(p: Profile, j: Job, value: unknown): Evaluation {
   const input = object(value);
   const claimSet = [...eligible(p, "es").usable, ...eligible(p, "en").usable];
-  const results: RequirementResult[] = array(input.requirements, 100).map(value => {
-    const r = object(value); let outcome = choice(r.outcome, ["supported", "partially_supported", "gap_confirmed", "unknown", "conflicted", "not_applicable"]);
+  const results: RequirementResult[] = checkRequirementQuotes(j, array(input.requirements, 100)).map(r => {
+    let outcome = choice(r.outcome, ["supported", "partially_supported", "gap_confirmed", "unknown", "conflicted", "not_applicable"]);
     const interpretation = object(r.interpretation ?? {});
     let hardBlocker = r.hard_blocker === true;
     if (r.category === "location" && interpretation.allowed_countries !== undefined) {
@@ -53,7 +67,7 @@ export function evaluateRequirements(p: Profile, j: Job, value: unknown): Evalua
       else if (actual < minimum) { outcome = "gap_confirmed"; hardBlocker = true; }
     }
     if (r.category === "compensation" && (p.preferences.salary_minimum === undefined || p.preferences.salary_minimum === null)) outcome = "not_applicable";
-    return { id: identifier(r.id), text: text(r.text, "requirement_text"), locator: text(r.locator, "posting_locator"),
+    return { id: identifier(r.id), text: r.text, locator: text(r.locator, "posting_locator"),
       category: choice(r.category, ["skill", "professional_experience", "project_experience", "education", "working_language", "location", "modality", "hours", "compensation", "authorization", "deadline", "other"]),
       priority: choice(r.priority, ["required", "preferred", "unclear"]), outcome, claim_id: cid,
       evidence_ids: c?.evidence_ids ?? [], evidence_locators: p.evidence.filter(e => c?.evidence_ids.includes(e.id)).map(e => `${e.reference}: ${e.locator}`),

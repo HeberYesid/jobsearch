@@ -31,6 +31,23 @@ test("conditional portal search requires opt-in and stores normalized provenance
   expect(store.list("portal_snapshot")).toHaveLength(1);
 });
 
+test("la búsqueda guardada conserva filtros y requiere un permiso nuevo en cada ejecución", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-portal-preset-"));
+  const store = new Store(dir); cleanup.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const requests: string[] = [];
+  const search = new SearchCoordinator(new Workspace(store), { fetch: async url => { requests.push(url); return new Response("<html>Sin vacantes</html>"); } });
+  const preset = search.savePreset({ name: "QA", sources: ["linkedin"], keywords: ["backend"], location: "Remote", remote: "remote", page: 2, limit: 5, jobage: 7, include_details: false, opt_in: true });
+  expect(preset).not.toHaveProperty("opt_in");
+  const withoutPermission = await search.run({ preset_id: preset.id });
+  expect(withoutPermission.status).toBe("requires_user_action");
+  expect(requests).toHaveLength(0);
+  const allowed = await search.run({ preset_id: preset.id, opt_in: true });
+  expect(allowed.criteria).toMatchObject({ location: "Remote", remote: "remote", page: 2, limit: 5, jobage: 7, include_details: false });
+  expect(requests).toHaveLength(1);
+  expect((await search.run({ preset_id: preset.id })).status).toBe("requires_user_action");
+  expect(requests).toHaveLength(1);
+});
+
 test("HTTP source detail uses the same adapter and error contract", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jobsearch-portal-http-"));
   const transport = async (url: string) => new Response(`<h1 class="top-card-layout__title">Backend Engineer</h1><a class="topcard__org-name-link" href="https://www.linkedin.com/company/acme">Acme</a><span class="topcard__flavor topcard__flavor--bullet">Remote</span><div class="show-more-less-html__markup">Build APIs</div>`);

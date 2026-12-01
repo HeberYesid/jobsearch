@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AppError, hash, id, now } from "../contracts";
 import { Documents, literalMention } from "./documents";
+import { documentContext } from "../domain/profile";
 import type { Workspace } from "./workspace";
 import { repositoryRoot } from "../config";
 export function texEscape(value: string): string {
@@ -36,6 +37,7 @@ export type RenderReport = {
 /** Optional fixed-template renderer; imported content can never supply executable TeX. */
 export async function renderPdf(w: Workspace, artifactId: string): Promise<RenderReport> {
   const docs = new Documents(w), artifact = docs.get(artifactId), application = w.application(artifact.application_id);
+  if (docs.requiresNewDraft(artifact)) throw new AppError("PRIVATE_NOTES_IN_LEGACY_DOCUMENT", "Prepara una nueva versión: esta versión anterior puede incluir notas internas.", 409);
   if (!w.store.list("artifact_review").some(r => r.artifact_id === artifact.id && r.content_review === "passed")) throw new AppError("CONTENT_REVIEW_REQUIRED", "Aprueba primero el contenido de esta versión.");
   if (w.job(application.vacancy_id).observation_id !== artifact.job_observation_id || w.store.list("profile").at(-1)?.id !== artifact.profile_version) throw new AppError("STALE_ARTIFACT");
   const eligible = w.eligibleClaims(artifact.profile_version, artifact.language).usable;
@@ -49,10 +51,9 @@ export async function renderPdf(w: Workspace, artifactId: string): Promise<Rende
   const relative = join("artifacts", artifact.application_id, String(artifact.version), "renders", report.id), directory = join(w.store.directory, relative);
   mkdirSync(directory, { recursive: true });
   const job = w.job(application.vacancy_id), es = artifact.language === "es", contact = artifact.contact;
-  const contexts: Record<string, string> = es ? { academic: "Proyecto académico", personal: "Proyecto personal", collaborative: "Trabajo colaborativo", professional: "Contexto profesional" } : { academic: "Academic project", personal: "Personal project", collaborative: "Collaborative work", professional: "Professional context" };
   const paragraphs = artifact.blocks.map(block => {
     const claim = eligible.find(c => c.id === block.claim_id)!;
-    const note = claim.caveats ? `${contexts[claim.context] ?? claim.context}: ${claim.caveats}` : "";
+    const note = documentContext(claim, artifact.language);
     return `${texEscape(block.text)}\\par${note ? `\n{\\small ${texEscape(note)}}\\par` : ""}\\medskip`;
   }).join("\n\n");
   const name = contact?.name ?? (es ? "Borrador sin datos de contacto" : "Draft without contact details");

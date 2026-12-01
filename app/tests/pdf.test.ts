@@ -34,6 +34,8 @@ test.skipIf(process.env.JOBSEARCH_PDF_SMOKE !== "1")("optional live LuaLaTeX/XeL
       expect(report.compile).toBe("passed"); expect(report.extraction).toBe("passed"); expect(report.content_readback).toBe("passed"); expect(report.visual_review).toBe("not_run");
       const extracted = readFileSync(join(directory, dirname(report.pdf_relative_path!), "extracted.txt"), "utf8");
       expect(extracted).toContain("Synthetic Candidate"); expect(extracted).toContain("synthetic@example.org");
+      expect(extracted).toContain("Academic context");
+      expect(extracted).not.toContain("Academic synthetic example");
       expect(report.keyword_coverage).toMatchObject({ status: "checked", numerator: 1, denominator: 2 }); expect(extracted).not.toContain("Docker");
     }
   } finally { store.close(); if (!keep) rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); }

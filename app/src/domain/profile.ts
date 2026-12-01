@@ -18,11 +18,20 @@ export type Profile = {
   preferences: Record<string, unknown>; claims: Claim[]; evidence: Evidence[]; [key: string]: unknown;
 };
 
+const documentContexts = {
+  es: { academic: "Contexto académico", personal: "Proyecto personal", collaborative: "Trabajo colaborativo", professional: "", unknown: "" },
+  en: { academic: "Academic context", personal: "Personal project", collaborative: "Collaborative work", professional: "", unknown: "" },
+};
+export function documentContext(claim: Claim, language: Language) {
+  return documentContexts[language][claim.context];
+}
+
 export function parseClaim(value: unknown): Claim {
   const c = object(value), variants = object(c.variants), approved = strings(c.approved_languages);
   const facts = c.facts === undefined ? {} : object(c.facts);
   if (facts.professional_years !== undefined && (typeof facts.professional_years !== "number" || !Number.isFinite(facts.professional_years) || facts.professional_years < 0 || facts.professional_years > 60)) throw new AppError("INVALID_YEARS");
   if (approved.some(lang => !["es", "en"].includes(lang))) throw new AppError("INVALID_LANGUAGE");
+  if (approved.some(lang => !variants[lang])) throw new AppError("MISSING_APPROVED_WORDING", "Cada idioma aprobado necesita su redacción correspondiente.");
   return {
     id: identifier(c.id), category: text(c.category, "category", false, 100),
     context: choice(c.context, ["professional", "academic", "personal", "collaborative", "unknown"]),

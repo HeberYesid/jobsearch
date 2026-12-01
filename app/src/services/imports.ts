@@ -59,10 +59,7 @@ export function commitImport(w: Workspace, previewId: string, inputHash: string,
         location: legacy.location ?? null, legacy, import_source: preview.source,
       });
       vacancies.push(j.id);
-      if (preview.kind === "tracker") {
-        const a = w.prepare(j.id);
-        if (classifications?.[i] === "saved") w.event(a.id, { type: "saved", key: `import-${preview.id}-${i}`, notes: "Candidate classified legacy row as saved" });
-      }
+      if (preview.kind === "tracker") w.prepare(j.id, classifications?.[i] === "saved" ? "saved" : "preparing");
     });
     return w.store.insert("import_commit", { id: id(), input_hash: inputHash, preview_id: preview.id, vacancy_ids: vacancies });
   });

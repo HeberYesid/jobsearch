@@ -75,6 +75,9 @@ test("HTTP manual flow preserves unknowns and timeline, rejects fabricated submi
   const child = Bun.spawn([process.execPath, "src/cli.ts", "health"], { cwd: join(import.meta.dir, ".."), env: { ...process.env, JOBSEARCH_PORT: new URL(app.url).port }, stdout: "pipe", stderr: "pipe" });
   expect(await new Response(child.stdout).text()).toContain('"status":"ready"');
   expect(await child.exited).toBe(0);
+  const report = Bun.spawn([process.execPath, "src/cli.ts", "report", "--format", "html"], { cwd: join(import.meta.dir, ".."), env: { ...process.env, JOBSEARCH_PORT: new URL(app.url).port }, stdout: "pipe", stderr: "pipe" });
+  expect(await new Response(report.stdout).text()).toContain("<!doctype html>");
+  expect(await report.exited).toBe(0);
 });
 
 test("concurrent retries share one search run and backup waits until acquisition is idle", async () => {

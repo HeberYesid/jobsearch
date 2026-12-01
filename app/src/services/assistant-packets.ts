@@ -1,7 +1,7 @@
-import { AppError, choice, hash, id, now, object, strings, text } from "../contracts";
+import { AppError, array, choice, hash, id, now, object, strings, text } from "../contracts";
 import type { Workspace } from "./workspace";
 import type { Profile } from "../domain/profile";
-import { evaluateRequirements } from "../domain/matching";
+import { checkRequirementQuotes, evaluateRequirements } from "../domain/matching";
 export type Packet = {
   id: string; schema_version: 1; operation: "review_notes" | "interview_prep" | "requirement_review"; profile_version: string;
   job_observation_id: string; vacancy_id: string; language: "es" | "en"; input_hash: string;
@@ -81,7 +81,8 @@ export function acceptRequirements(w: Workspace, previewId: string, accepted: bo
   if (!accepted) throw new AppError("ACCEPTANCE_REQUIRED");
   const preview = w.store.get("requirements_preview", previewId);
   if (!preview) throw new AppError("PREVIEW_NOT_FOUND");
-  currentPacket(w, String(preview.packet_id));
+  const packet = currentPacket(w, String(preview.packet_id));
+  checkRequirementQuotes(w.job(packet.vacancy_id), array(preview.requirements, 100));
   const previous = w.store.list("requirement_inventory").find(r => r.preview_id === previewId);
   return previous ?? w.store.insert("requirement_inventory", { ...preview, id: id(), preview_id: preview.id, accepted_at: now(), inventory_status: "pending_review" });
 }

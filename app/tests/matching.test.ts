@@ -13,10 +13,30 @@ function fixture(conflicted = false) {
   const p = w.createProfile({ approved: true, source_summary: "Synthetic matching fixture", preferences: { residence: "Colombia", target: "backend" },
     evidence: [{ id: "ev", kind: "candidate_answer", reference: "Synthetic interview", locator: "1", excerpt: "I used Java in my academic project.", retain_approved: true }],
     claims: [{ id: "java", category: "skill", context: "academic", contribution: "Implemented endpoint", status: "confirmed", evidence_status: conflicted ? "conflicted" : "declared", evidence_ids: ["ev"], caveats: "No professional years asserted", variants: { es: "Implementé un endpoint Java." }, approved_languages: ["es"] }] });
-  const j = w.captureJob({ title: "Backend intern", text: "Java required. Students accepted.", language: "es" });
+  const j = w.captureJob({ title: "Backend intern", language: "es", text: [
+    "Java required. Students accepted.", "Remote residents of US only", "2 years of professional backend work",
+    "Compensation undisclosed", "B2 English mandatory", "Good English", "Onsite Bogota required",
+    "Docker preferred", "Eligible internship agreement required", "Currently enrolled student",
+  ].join("\n") });
   return { w, p, j };
 }
 const requirement = () => ({ id: "r1", text: "Java required", locator: "sentence 1", category: "skill", priority: "required", outcome: "supported", claim_id: "java", rationale: "Candidate-reviewed academic Java implementation supports practical skill, not professional years", interpretation: {}, hard_blocker: false });
+test("rechaza requisitos que no son citas de la publicación y conserva el historial previo", () => {
+  const { w, p } = fixture();
+  const j = w.captureJob({ title: "QA-R01 Backend Python", text: "Requisito obligatorio:\nPython. Modalidad remota.", language: "es" });
+  const base = { profile_version: p.id, vacancy_id: j.id, inventory_reviewed: true, inventory_complete_asserted: true, role_aligned: true };
+  const genuine = { ...requirement(), text: "Requisito obligatorio: Python." };
+  const previous = w.evaluate({ ...base, requirements: [genuine] });
+  expect(previous.tier).toBe("recommended");
+  for (const quote of ["Requisito obligatorio: Python y COBOL.", "ython"]) {
+    expect(() => w.evaluate({ ...base, requirements: [{ ...genuine, text: quote }] })).toThrow("no aparece en la publicación");
+  }
+  expect(w.store.list("evaluation")).toHaveLength(1);
+  w.store.update("evaluation", { ...previous, rules_version: "deterministic-v2" });
+  expect(w.evaluation(previous.id)).toMatchObject({ stale: true, results: previous.results });
+  expect(w.jobs().find(job => job.id === j.id)?.current_evaluation).toBeNull();
+  expect(() => w.evaluate({ ...base, job_observation_id: "older-observation", requirements: [genuine] })).toThrow("La publicación cambió");
+});
 test("reviewed nonempty requirement inventory links approved evidence; empty, unreviewed and incomplete inventories never recommend", () => {
   const { w, p, j } = fixture();
   const input = { profile_version: p.id, vacancy_id: j.id, requirements: [requirement()], inventory_reviewed: true, inventory_complete_asserted: true, role_aligned: true };

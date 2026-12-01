@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AppError, array, choice, hash, id, identifier, instant, now, object, safeUrl, strings, text } from "../contracts";
-import { effectiveEvents, stages, type Application, type ApplicationEvent, type Stage } from "../domain/applications";
+import { deliveryKinds, effectiveEvents, stages, type Application, type ApplicationEvent, type DeliveryItem, type Stage } from "../domain/applications";
 import { canonicalUrl, type Job, type Observation } from "../domain/jobs";
 import { eligible, parseClaim, uniqueIds, type Contact, type Evidence, type Language, type Profile } from "../domain/profile";
 import { Store } from "../storage/database";
@@ -34,8 +34,9 @@ export class Workspace {
     }).sort((a, b) => Number(!!a.canonical_id) - Number(!!b.canonical_id) || rank[a.current_evaluation?.tier ?? "not_evaluated"] - rank[b.current_evaluation?.tier ?? "not_evaluated"]);
   }
   evaluate(value: unknown) {
-    const input = object(value);
-    return this.store.insert("evaluation", evaluateRequirements(this.profile(text(input.profile_version, "profile_version")), this.job(text(input.vacancy_id, "vacancy_id")), input));
+    const input = object(value), job = this.job(text(input.vacancy_id, "vacancy_id"));
+    if (input.job_observation_id !== undefined && input.job_observation_id !== job.observation_id) throw new AppError("STALE_POSTING", "La publicación cambió. Vuelve a abrir la vacante y revisa sus requisitos.", 409);
+    return this.store.insert("evaluation", evaluateRequirements(this.profile(text(input.profile_version, "profile_version")), job, input));
   }
   evaluation(evaluationId: string) {
     const e = this.store.get<Evaluation>("evaluation", evaluationId);
@@ -73,17 +74,40 @@ export class Workspace {
     if (!a) throw new AppError("APPLICATION_NOT_FOUND", "Postulación no encontrada.", 404);
     return a;
   }
-  prepare(jobId: string): Application {
+  deliveryChecklist(applicationId: string) {
+    const application = this.application(applicationId);
+    const saved = this.store.get<{ id: string; items: DeliveryItem[]; job_observation_id: string }>("delivery_checklist", `delivery-${application.id}`);
+    const observation = this.job(application.vacancy_id).observation_id;
+    return { job_observation_id: observation, reviewed: saved?.job_observation_id === observation, items: saved?.items ?? [] };
+  }
+  saveDeliveryChecklist(applicationId: string, value: unknown) {
+    const input = object(value), current = this.deliveryChecklist(applicationId);
+    if (input.job_observation_id !== current.job_observation_id) throw new AppError("STALE_POSTING", "La publicación cambió. Vuelve a abrir la postulación y revisa qué pide.", 409);
+    const items: DeliveryItem[] = array(input.items, 20).map(value => {
+      const item = object(value);
+      if (typeof item.ready !== "boolean") throw new AppError("INVALID_DELIVERY_STATUS", "Indica si cada entregable está listo.");
+      return { kind: choice(item.kind, deliveryKinds), description: text(item.description, "entregable", true, 300).trim(), ready: item.ready };
+    });
+    const record = { id: `delivery-${applicationId}`, job_observation_id: current.job_observation_id, items };
+    const previous = this.store.get("delivery_checklist", record.id);
+    if (previous) this.store.update("delivery_checklist", record); else this.store.insert("delivery_checklist", record, applicationId);
+    return { job_observation_id: record.job_observation_id, reviewed: true, items };
+  }
+  prepare(jobId: string, initialStage: "saved" | "preparing" = "preparing"): Application {
     const j = this.job(this.canonicalJobId(jobId));
     const applications = this.store.list<Application>("application").filter(a => this.canonicalJobId(a.vacancy_id) === j.id);
     const existing = applications.find(a => a.stage !== "closed_without_submission") ?? applications[0];
-    if (existing) return existing;
+    if (existing) {
+      if (existing.stage !== "saved" || initialStage === "saved") return existing;
+      this.event(existing.id, { type: "preparing", notes: "Comenzó la preparación local.", key: `prepare-${id()}` });
+      return this.application(existing.id);
+    }
     const a: Application = { id: id(), vacancy_id: j.id, observation_id: j.observation_id,
-      stage: "preparing", profile_version: this.store.list<Profile>("profile").at(-1)?.id ?? null,
+      stage: initialStage, profile_version: this.store.list<Profile>("profile").at(-1)?.id ?? null,
       created_at: now(), next_action: null, due_at: null };
     return this.store.atomic(() => {
       this.store.insert("application", a, j.id);
-      this.event(a.id, { type: "preparing", notes: "Local preparation started", key: "initial-preparation" });
+      this.event(a.id, { type: initialStage, notes: initialStage === "saved" ? "Clasificada como guardada al importar el historial." : "Comenzó la preparación local.", key: "initial-stage" });
       return a;
     });
   }

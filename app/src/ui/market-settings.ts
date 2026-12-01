@@ -8,15 +8,13 @@ export function marketSettingsView(container: HTMLElement, settings: MarketSetti
   const searches = el("div", undefined, "market-searches");
   const schedule = el("fieldset", undefined, "market-schedule");
   const daily = settingCheck("Actualizar Mercado cada día", settings.daily_enabled);
-  const consent = settingCheck("Autorizo a la aplicación a consultar fuentes públicas cada día para las búsquedas activas.", false);
-  consent.wrapper.hidden = true;
+  const consent = settingCheck("Permitir consultas a fuentes públicas en la actualización diaria", settings.network_enabled);
+  consent.input.disabled = !daily.input.checked;
   daily.input.addEventListener("change", () => {
-    const activating = daily.input.checked && (!settings.daily_enabled || !settings.network_enabled);
-    consent.wrapper.hidden = !activating;
-    consent.input.required = activating;
-    if (!activating) consent.input.checked = false;
+    consent.input.disabled = !daily.input.checked;
+    if (!daily.input.checked) consent.input.checked = false;
   });
-  schedule.append(el("legend", "Actualización diaria"), daily.wrapper, el("p", "La actualización se ejecuta con la aplicación abierta. Puedes desactivarla en cualquier momento.", "muted"), consent.wrapper);
+  schedule.append(el("legend", "Actualización diaria"), daily.wrapper, consent.wrapper, el("p", "La actualización diaria se ejecuta con la aplicación abierta. Si no permites consultar fuentes, usa los datos guardados.", "muted"));
   if (settings.daily_enabled && settings.next_due_at) schedule.append(el("p", `Próxima actualización programada: ${displayTime(settings.next_due_at)}.`, "muted"));
 
   const readSearches: (() => MarketSearchDraft)[] = [];
@@ -52,7 +50,7 @@ export function marketSettingsView(container: HTMLElement, settings: MarketSetti
     const next = {
       searches: readSearches.map(read => read()),
       daily_enabled: daily.input.checked,
-      network_enabled: daily.input.checked && (settings.network_enabled || consent.input.checked),
+      network_enabled: daily.input.checked && consent.input.checked,
     };
     searches.inert = true;
     schedule.disabled = true;
