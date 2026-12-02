@@ -132,9 +132,41 @@ test("typed assistant requirement proposals are validated and accepted only as p
   const preview = w.previewRequirements(response);
   expect(w.store.list("evaluation")).toHaveLength(0);
   expect(() => w.previewRequirements({ ...response, requirements: [{ ...response.requirements[0], claim_id: "nonexistent" }] })).toThrow();
+  expect(() => w.previewRequirements({ ...response, requirements: [{ ...response.requirements[0], text: "COBOL required" }] })).toThrow("no aparece en la publicación");
+  const previous = w.store.insert("requirements_preview", { ...preview, id: "legacy-preview", requirements: [{ ...response.requirements[0], text: "COBOL required" }] });
+  expect(() => w.acceptRequirements(previous.id, true)).toThrow("Vuelve a generar la vista previa");
   expect(() => w.acceptRequirements(preview.id, false)).toThrow();
   const accepted = w.acceptRequirements(preview.id, true);
   expect(accepted.inventory_status).toBe("pending_review"); expect(w.store.list("evaluation")).toHaveLength(0);
+  expect(w.acceptRequirements(preview.id, true).id).toBe(accepted.id);
+  const result = w.evaluate({ profile_version: p.id, vacancy_id: j.id, job_observation_id: j.observation_id,
+    requirement_inventory_id: accepted.id, inventory_reviewed: true, inventory_complete_asserted: true, role_aligned: true });
+  expect(result).toMatchObject({ requirement_inventory_id: accepted.id, tier: "recommended", results: preview.requirements });
+});
+
+test("preparar una vacante importada como guardada avanza la misma postulación una sola vez", () => {
+  const w = workspace();
+  const preview = w.previewImport({ kind: "tracker", source: "QA", contents: "title,url,status\nQA,https://example.org/qa,Applied" });
+  w.commitImport(preview.id, preview.input_hash, true, ["saved"]);
+  const saved = w.store.list("application")[0]!;
+  expect(w.timeline(saved.id).map(event => event.type)).toEqual(["saved"]);
+  expect(w.prepare(String(saved.vacancy_id))).toMatchObject({ id: saved.id, stage: "preparing" });
+  expect(w.prepare(String(saved.vacancy_id))).toMatchObject({ id: saved.id, stage: "preparing" });
+  expect(w.timeline(saved.id).map(event => event.type)).toEqual(["saved", "preparing"]);
+});
+
+test("los entregables se guardan por postulación y se vuelven a revisar si cambia la publicación", () => {
+  const w = workspace(), posting = { title: "Práctica", text: "Adjunta CV y portafolio.", url: "https://example.org/delivery", language: "es" };
+  const job = w.captureJob(posting), a = w.prepare(job.id);
+  const items = [{ kind: "cv", description: "", ready: true }, { kind: "portfolio", description: "Enlace de muestra", ready: false }];
+  expect(w.deliveryChecklist(a.id)).toMatchObject({ reviewed: false, items: [] });
+  expect(w.saveDeliveryChecklist(a.id, { job_observation_id: job.observation_id, items })).toMatchObject({ reviewed: true, items });
+  expect(w.deliveryChecklist(a.id)).toMatchObject({ reviewed: true, items });
+  expect(w.timeline(a.id).map(event => event.type)).toEqual(["preparing"]);
+  const updated = w.captureJob({ ...posting, text: "Envía solo el CV." });
+  expect(w.deliveryChecklist(a.id)).toMatchObject({ reviewed: false, items });
+  expect(() => w.saveDeliveryChecklist(a.id, { job_observation_id: job.observation_id, items: [] })).toThrow("La publicación cambió");
+  expect(w.saveDeliveryChecklist(a.id, { job_observation_id: updated.observation_id, items: [] })).toMatchObject({ reviewed: true, items: [] });
 });
 
 test("candidate duplicate merge/unmerge preserves observation IDs, applications and aliases; different requisitions remain separate", () => {

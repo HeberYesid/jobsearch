@@ -4,7 +4,14 @@ Contributions are welcome. The personal workspace follows the continuing plan
 in `plans/001-personal-jobsearch-product-roadmap.md` with TDD. OpenSpec artifacts
 are historical references, not a prerequisite for this initiative.
 
-## Adding a New Portal Scraper
+## Fuentes de la app local
+
+El [registro de fuentes](app/src/acquisition/registry.ts) define el estado y los
+límites de cada portal. La [coordinación de búsqueda](app/src/services/search.ts)
+aplica esas reglas. Añadir una habilidad de OpenCode por sí sola no habilita
+una fuente en la app.
+
+## Añadir una habilidad de portal a OpenCode
 
 1. Create a skill directory: `.opencode/skills/<portal-name>/`
    - `SKILL.md` — OpenCode skill frontmatter (`name`, `description`, `license`) + CLI documentation
@@ -21,11 +28,13 @@ are historical references, not a prerequisite for this initiative.
 
 3. Output contract: search results as `{ meta: { count }, results: [...] }` in JSON mode; errors as `{ "error": "...", "code": "..." }` on stderr with exit code 1.
 
-4. Add the portal to the `cli-typecheck` matrix in `.github/workflows/ci.yml`.
+4. Add the portal to the `cli-typecheck` matrix in `.github/workflows/ci.yml`
+   and to `cli-test` if it ships offline tests.
 
 5. Add a personal-use-only ToS warning to the `SKILL.md` if the portal has terms restricting automated access.
 
-6. The scraper skill discovery is automatic — the `job-scraper` skill reads every `SKILL.md` under `.opencode/skills/*/`. No need to register the portal anywhere.
+6. El descubrimiento de habilidades corresponde al flujo anterior. La app usa
+   su propio registro; instalar una habilidad no cambia la política de fuentes.
 
 The portal CLIs remain zero-runtime-dependency Bun programs. The separate
 `job-scraper/cli` package is the exception because it owns the on-demand XLSX
@@ -34,21 +43,26 @@ portal search commands.
 
 ## Running CI Checks Locally
 
+Para la app, sigue [SETUP.md](SETUP.md#personal-local-workspace) y ejecuta
+`bun run typecheck`, `bun run test` y `bun run build` desde `app/`.
+La [configuración de CI](.github/workflows/ci.yml) contiene la matriz vigente.
+
 ```powershell
 python tools/lint_skills.py        # lint skills, commands, opencode.json
 python tools/security_guards.py    # check permissions, gitignore, package manifests
+python tools/test_source_package.py # verify the source package
 ```
 
 For CLI typechecking:
 
 ```powershell
 cd .opencode\skills\linkedin-search\cli
-bun install
+bun install --frozen-lockfile --ignore-scripts
 bun run typecheck
 bun test
 ```
 
-The complete typecheck matrix also covers `arc-search`, `getonboard-search`,
+The complete typecheck matrix also covers `freehire-search`, `arc-search`, `getonboard-search`,
 `remoteok-search`, `remotive-search`, `indeed-search`, `glassdoor-search`,
 `google-ats-search`, `flexjobs-search`, and `job-scraper`. Offline tests run for
 the CLIs that ship fixtures; no CI job performs live portal scraping.
@@ -81,9 +95,9 @@ This execution route does not remove the sandbox restriction from future command
 ## OpenSpec Workflow
 
 This is a historical workflow. It does not apply to the personal workspace.
-For `app/`, use Bun 1.3.14: `bun install --frozen-lockfile --ignore-scripts`,
-`bun test`, `bun run typecheck`, `bun run build`, then `bun run start`.
-Update the continuing plan with observed evidence; keep historical specs intact.
+El [plan de la app local](plans/001-personal-jobsearch-product-roadmap.md) registra
+las decisiones y la verificación de ese producto. Las especificaciones de
+OpenSpec documentan el flujo anterior.
 
 ```powershell
 # 1. Create a change
@@ -104,7 +118,7 @@ openspec validate <change-name>
 echo "y" | openspec archive <change-name>
 ```
 
-Specs live in `openspec/specs/<capability>/spec.md` and are the source of truth for what the system does.
+Las especificaciones del flujo anterior se conservan en `openspec/specs/`.
 
 ## Honesty Rules
 
@@ -114,6 +128,7 @@ Contributors must not introduce code that fabricates skills, experience, or qual
 
 | Path | Purpose |
 |------|---------|
+| `app/` | Aplicación web local, servicio HTTP, CLI y pruebas |
 | `.opencode/commands/` | Slash commands (`/setup`, `/scrape`, `/apply`) |
 | `.opencode/skills/` | Skills (assistant, scrapers) |
 | `.opencode/agents/` | Subagents (reviewer) |
@@ -121,6 +136,6 @@ Contributors must not introduce code that fabricates skills, experience, or qual
 | `cv/` | CV template (moderncv) |
 | `cover_letters/` | Cover letter class + template |
 | `documents/` | Source materials for /setup (gitignored) |
-| `job_scraper/` | Scraper state (gitignored) |
+| `job_scraper/` | Datos privados de la app y del flujo anterior (fuera de Git) |
 | `tools/` | CI lint scripts |
 | `openspec/` | Specs + change proposals |

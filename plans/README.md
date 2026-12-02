@@ -1,22 +1,21 @@
 # Implementation Plans
 
-Generated for the current local job-search workspace. Execute the plans in the
-listed order while preserving the existing dirty/untracked working tree. The
-001 document remains the product roadmap; 002 is its feature-parity execution
-tranche and does not replace it.
+El [plan 001](001-personal-jobsearch-product-roadmap.md) conserva el roadmap de
+la app. El plan 002 describe la paridad de funcionalidades entre web y CLI.
+Para ejecutar la versión del repositorio, consulta
+[SETUP.md](../SETUP.md#personal-local-workspace).
 
 Los planes 003–006 se añadieron el 2026-11-14 para corregir la fiabilidad del
-flujo antes de ampliar capacidades. Son handoffs pendientes, no correcciones
-implementadas. La sesión asesora solo dispone de subagente de lectura, por lo
-que no puede ejecutar el cambio mediante un implementador aislado. No se han
-modificado registros personales ni aprobado contenido en nombre del candidato.
+flujo antes de ampliar capacidades. Los estados de la tabla corresponden a la
+planificación original; comprueba cada criterio contra el código y las pruebas
+actuales antes de retomar un plan.
 
-## Execution order & status
+## Orden y estado al planificar
 
 | Plan | Title | Priority | Effort | Depends on | Status |
 |---|---|---:|---:|---|---|
-| 001 | Personal Job Search: Product Definition and Incremental Implementation Plan | P1 | L | — | IN PROGRESS |
-| 002 | Make the CLI and web workspace feature-equivalent with upstream, including tested LinkedIn and Indeed portals | P1 | L | 001 E0–E6 baseline | TODO |
+| [001](001-personal-jobsearch-product-roadmap.md) | Personal Job Search: Product Definition and Incremental Implementation Plan | P1 | L | — | IN PROGRESS |
+| [002](002-cli-web-upstream-parity.md) | Make the CLI and web workspace feature-equivalent with upstream, including tested LinkedIn and Indeed portals | P1 | L | 001 E0–E6 baseline | TODO |
 | [003](003-integridad-requisitos.md) | Integridad de citas, inventarios y correcciones versionadas | P1 | M | Base local 001 | TODO |
 | [004](004-evidencia-y-evaluacion.md) | Evidencia, aprobaciones por idioma y evaluación de alcance real | P1 | L | 003 | TODO |
 | [005](005-flujo-canonico-y-busqueda.md) | Flujo canónico y búsqueda derivada del perfil vigente | P1 | M | 003, 004 | TODO |
@@ -24,6 +23,12 @@ modificado registros personales ni aprobado contenido en nombre del candidato.
 
 Status values: `TODO`, `IN PROGRESS`, `DONE`, `BLOCKED` (with one-line reason),
 `REJECTED` (with one-line rationale).
+
+**Avance de 003 y 004:** la evaluación manual y la del asistente usan una lista
+guardada por versión de publicación y perfil. La comparación de experiencia
+profesional distingue el ámbito laboral y deja pendiente el requisito si falta
+confirmarlo. Quedan fuera de esta entrega la reparación de datos históricos,
+los requisitos compuestos y las confirmaciones de horario y salario.
 
 ## Dependency notes
 
@@ -37,10 +42,9 @@ Status values: `TODO`, `IN PROGRESS`, `DONE`, `BLOCKED` (with one-line reason),
 - Priorizar 003 → 004 → 005 → 006 antes de nuevas expansiones de 002. No se
   sustituye el roadmap 001 ni se declara 002 completado. Reutilizar contratos y
   pruebas ya implementados en lugar de duplicarlos.
-- `app/` y los planes siguen sin trackear y existen muchos cambios ajenos.
-  Un worktree de HEAD no contiene la implementación local. Una ejecución aislada
-  requiere snapshot autorizado y revisado del código actual, sin datos ignorados;
-  no reset, clean, stash, commit o copia indiscriminada de datos privados.
+- `app/` y los planes ya están versionados. Para reproducir el entorno sin
+  copiar datos privados, usa el procedimiento de verificación de
+  [SETUP.md](../SETUP.md#personal-local-workspace).
 
 ## Evidencia de planificación (2026-11-14)
 

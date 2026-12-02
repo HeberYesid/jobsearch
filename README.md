@@ -1,24 +1,42 @@
 # AI Job Search (OpenCode + LatAm)
 
-The incremental personal workspace is in `app/`. See [local setup](SETUP.md)
-and the [continuing implementation plan](plans/001-personal-jobsearch-product-roadmap.md)
-for verified capabilities and remaining work. Run it locally with Bun 1.3.14;
-no paid API or external service is required.
+## Iniciar la app local
+
+Solo necesitas [Bun](https://bun.sh/) **1.3.14**. Desde la raíz del repositorio:
+
+```powershell
+cd app
+bun install --frozen-lockfile --ignore-scripts
+bun run build
+bun run start
+```
+
+Abre la URL que imprime la terminal, normalmente [http://127.0.0.1:3210](http://127.0.0.1:3210).
+Mantén la terminal abierta mientras usas la app y pulsa `Ctrl+C` para cerrarla.
+La app funciona manualmente sin OpenCode, claves de API ni LaTeX.
+Consulta [SETUP.md](SETUP.md#personal-local-workspace) para verificar el arranque
+y el [manual de usuario](MANUAL_USUARIO.md) para recorrer el flujo.
+
+La [guía visual de arquitectura](GUIA-PROYECTO.md) muestra cómo se conectan la
+web, la CLI y SQLite, y cómo funcionan la captura de vacantes, las postulaciones
+y el análisis de mercado.
 
 The local UI supports evidence-backed profile versions, manual vacancies,
 reviewed comparisons, admitted API/RSS collection (Remotive, RemoteOK and We Work
 Remotely), conditional low-volume public-page adapters for LinkedIn and Indeed,
 assisted imports from alerts or saved `.eml`/HTML/text/URL/JSON,
-optional local schedules, versioned text/PDF preparation, explicit application
-history and private backups. Conditional and manual-only portals remain visible
+optional local schedules, a **Mercado** dashboard, versioned text/PDF preparation,
+explicit application history and private backups. Conditional and manual-only portals remain visible
 with their policy state and never trigger private-account automation.
-Run the commands in **Personal local workspace** in SETUP.md and open
-`http://127.0.0.1:3210`. Existing profile files require reconciliation/approval;
-installation never confirms their claims or sends applications.
+Existing profile files require reconciliation/approval; installation never
+confirms their claims or sends applications.
 
-The loopback CLI uses the same HTTP service. Examples:
+The loopback CLI uses the same HTTP service. Run these examples from the
+repository root in a second terminal. If the server selected another port,
+set `JOBSEARCH_PORT` in that terminal first.
 
 ```powershell
+bun app/src/cli.ts health
 bun app/src/cli.ts search --source remotive,remoteok --query backend --format json
 bun app/src/cli.ts search --source linkedin --query backend --location Remote --opt-in --format json
 bun app/src/cli.ts detail --source linkedin 123456 --opt-in --format plain
@@ -26,8 +44,7 @@ bun app/src/cli.ts rank --all --top 10 --format json
 bun app/src/cli.ts report --format html > report.html
 ```
 
-The remaining sections describe the legacy assistant/template workflow. Portal
-CLIs remain compatibility wrappers; the active app owns persistence, policy,
+Portal CLIs remain compatibility wrappers; the active app owns persistence, policy,
 normalization and source outcomes. Conditional public-page access still needs
 an explicit location and opt-in confirmation and never uses credentials,
 cookies, account data or automatic submissions.
@@ -38,7 +55,7 @@ AI-assisted job search framework: scrape postings, evaluate fit, draft tailored 
 
 Adapted from [MadsLorentzen/ai-job-search](https://github.com/MadsLorentzen/ai-job-search) (Claude Code + Danish market).
 
-## Quick Start
+## Flujo anterior de OpenCode (opcional)
 
 ### Prerequisites
 
@@ -57,11 +74,11 @@ lualatex --version; xelatex --version; pdftotext -v
 ### Usage
 
 1. **Build your profile**: run `/setup` — drop files in `documents/`, paste your CV, or do a guided interview.
-2. **Search for jobs**: run `/scrape --location "Bogota, Colombia"` or `/scrape --location "Remote"`.
+2. **Busca vacantes:** con la app local en ejecución, usa `/scrape` para buscar a través del servicio local. Las fuentes condicionales requieren ubicación y confirmación explícita.
 3. **Export history**: run `/export-jobs` to write the accumulated results to `.xlsx`.
 4. **Apply**: run `/apply <posting-url>` or `/apply` then paste the posting text.
 
-## Workflow
+### Workflow
 
 ```
 /setup  →  /scrape  →  /apply
@@ -70,13 +87,13 @@ lualatex --version; xelatex --version; pdftotext -v
 | Command | What it does |
 |---------|-------------|
 | `/setup` | Build your bilingual (ES + EN) candidate profile |
-| `/scrape` | Search discovered portals, apply one-run overrides, deduplicate, and rank by fit |
+| `/scrape` | Consulta el servicio local; revisa los requisitos en la app antes de valorar el encaje |
 | `/export-jobs` | Export accumulated job history to a real `.xlsx` workbook |
 | `/apply` | Evaluate fit, draft CV + cover letter (LaTeX), review, compile, ATS check |
 
 See [`AGENTS.md`](AGENTS.md) for full workflow rules, [`SETUP.md`](SETUP.md) for detailed setup instructions, and [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution guidelines.
 
-## Features
+### Features
 
 - **Bilingual profile** (Spanish + English) — detects posting language, generates in that language
 - **7-dimension fit evaluation** — skills, experience, culture, location, career alignment, modality, salary band

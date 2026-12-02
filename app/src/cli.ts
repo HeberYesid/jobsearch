@@ -59,7 +59,9 @@ function formatFlag(flags: Parsed["flags"]): OutputFormat {
   return format;
 }
 
-function searchBody(parsed: Parsed): SearchRequest {
+function searchBody(parsed: Parsed): SearchRequest | Pick<SearchRequest, "preset_id" | "opt_in"> {
+  const presetId = stringFlag(parsed.flags, "preset"), optIn = booleanFlag(parsed.flags, "opt-in");
+  if (presetId) return { preset_id: presetId, ...(optIn !== undefined ? { opt_in: optIn } : {}) };
   const source = stringFlag(parsed.flags, "source");
   const queries = [
     ...(parsed.flags.query === undefined ? [] : String(parsed.flags.query).split(",")), ...parsed.positionals,
@@ -76,8 +78,7 @@ function searchBody(parsed: Parsed): SearchRequest {
       ...(numberFlag(parsed.flags, "page") !== undefined ? { page: numberFlag(parsed.flags, "page") } : {}),
       ...(numberFlag(parsed.flags, "limit") !== undefined ? { limit: numberFlag(parsed.flags, "limit") } : {}),
       ...(booleanFlag(parsed.flags, "include-details") !== undefined ? { include_details: booleanFlag(parsed.flags, "include-details") } : {}),
-      ...(booleanFlag(parsed.flags, "opt-in") !== undefined ? { opt_in: booleanFlag(parsed.flags, "opt-in") } : {}),
-      ...(stringFlag(parsed.flags, "preset") ? { preset_id: stringFlag(parsed.flags, "preset") } : {}),
+      ...(optIn !== undefined ? { opt_in: optIn } : {}),
     }, { requirePortalLocation: sources.some(sourceId => ["linkedin", "indeed"].includes(sourceId)) });
   } catch (error) {
     if (error instanceof CliError) throw error;
@@ -119,7 +120,13 @@ async function callServerText(path: string) {
 }
 
 export async function main(args: string[]) {
-  const parsed = parseArgs(args), format = formatFlag(parsed.flags);
+  const parsed = parseArgs(args);
+  if (parsed.command === "report") {
+    const reportFormat = stringFlag(parsed.flags, "format") ?? "json";
+    if (reportFormat === "html") { process.stdout.write(await callServerText("/api/report?format=html")); return; }
+    if (reportFormat !== "json") throw new CliError("BAD_ARG", "report admite --format json o html.");
+  }
+  const format = formatFlag(parsed.flags);
   let value: unknown;
   if (["health", "jobs", "applications", "sources"].includes(parsed.command)) {
     const paths: Record<string, string> = { health: "/api/health", jobs: "/api/jobs", applications: "/api/applications", sources: "/api/sources" };
@@ -135,9 +142,6 @@ export async function main(args: string[]) {
     };
     value = await callServer("/api/rank", { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(body) });
   } else if (parsed.command === "report") {
-    const reportFormat = stringFlag(parsed.flags, "format") ?? "json";
-    if (reportFormat === "html") { process.stdout.write(await callServerText("/api/report?format=html")); return; }
-    if (reportFormat !== "json") throw new CliError("BAD_ARG", "report admite --format json o html.");
     value = await callServer("/api/report?format=json");
   } else {
     const source = stringFlag(parsed.flags, "source"), idOrUrl = parsed.positionals[0];

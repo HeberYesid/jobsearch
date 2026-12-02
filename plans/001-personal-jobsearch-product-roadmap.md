@@ -1,7 +1,8 @@
 # Personal Job Search: Product Definition and Incremental Implementation Plan
 
-Last updated: 2026-11-10. Repository: `C:\Users\HeberYesid\Desktop\Proyectos\jobsearch`.
-Planning baseline: HEAD `9b63939` **plus the existing dirty and untracked working tree**.
+Línea base de planificación (2026-11-10): HEAD `9b63939` más los cambios locales
+de entonces. Las cifras y estados originales de esta línea base son históricos.
+Para ejecutar la versión actual, sigue [SETUP.md](../SETUP.md#personal-local-workspace).
 
 ## 0. Start here: authority, current progress, and handoff rules
 
@@ -20,7 +21,7 @@ This is the single continuing plan for this initiative. Update this file when di
 | E0 reproducibility foundation | COMPLETE locally | Latest QA snapshot: frozen installs/types for app + eleven CLIs, 47 app tests + 1 optional skip and 73 CLI tests pass; separate full app run including actual PDF: 48 pass; production build/asset smoke passes; remote Actions not run |
 | E1 first useful local release | IN_PROGRESS — candidate acceptance | Local manual flow and isolated backup verification observed; seven existing profile sources and supplied CV reconciled read-only; real claims/wording approval pending |
 | E2 explainable comparison | IN_PROGRESS | Comparison UI, typed assistant preview/acceptance, evidence freshness and overrides implemented; real labeled set pending |
-| E3 permitted acquisition | VERIFIED two-source scope | Remotive/RemoteOK bounded live smoke, shared coordinator, presets, language review and merge/unmerge implemented; GetOnBoard and unreviewed sources remain disabled |
+| E3 permitted acquisition | Verificación en vivo histórica: dos fuentes | Se comprobó Remotive/Remote OK en esa ejecución. El [registro actual](../app/src/acquisition/registry.ts) también admite We Work Remotely y contempla LinkedIn e Indeed con autorización explícita. |
 | E4 controlled application preparation | IN_PROGRESS — real draft acceptance | Text preview/diff, version-bound reviewer loop, safe CV/existing letter class, PDF/extraction/keyword/page checks and synthetic visual cycle verified; real candidate draft pending |
 | E5 scheduled collection | IN_PROGRESS | Persistent opt-in scheduler and fake-clock/cache tests pass; user frequency unselected, real scheduled run pending |
 | E6 interviews and measured improvement | IN_PROGRESS | Version-bound labels, interview notes/packets and honest cohort reports implemented; actual labeled pool/outcomes pending |

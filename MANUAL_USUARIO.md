@@ -6,7 +6,7 @@ AI Job Search es un espacio local para organizar una búsqueda laboral con evide
 
 - conservar un perfil bilingüe con versiones y fuentes;
 - guardar vacantes manualmente y revisar su idioma, ubicación y datos faltantes;
-- consultar Remotive y Remote OK respetando caché, pausas y límites;
+- consultar Remotive, Remote OK y We Work Remotely respetando caché, pausas y límites;
 - comparar requisitos con afirmaciones aprobadas del perfil;
 - preparar CV, carta o notas de entrevista con redacción sustentada;
 - registrar preparación, envío y respuestas sin enviar postulaciones automáticamente;
@@ -20,7 +20,7 @@ Abre **Mercado** para ver las diez habilidades técnicas más mencionadas en tus
 
 Por ejemplo, **30 de 100 · 30 %** significa que 30 vacantes únicas de esa muestra mencionan la habilidad. No significa que las 30 la exijan. Se reconocen términos y variantes en español e inglés; un término que el catálogo no reconozca no aparecerá. Una oferta que mencione Python varias veces o coincida con dos búsquedas sigue contando una sola vez en la vista conjunta.
 
-En la configuración de Mercado puedes cambiar las búsquedas iniciales, añadir otras y activar la actualización diaria. Para la primera carga, pulsa **Actualizar ahora**: se aprovechan las vacantes guardadas y las publicaciones que las fuentes admitidas todavía exponen. El histórico inicial de tres meses tiene cobertura parcial. La base puede superar las 1.000 ofertas y muestra rankings antes de llegar a esa cantidad. El volumen real depende de tus criterios y de las fuentes, que conservan sus límites y periodos de espera.
+En **Configurar búsquedas y actualización diaria** puedes cambiar las búsquedas iniciales, añadir otras y activar la actualización diaria. Por defecto está apagada. Si la activas, puedes decidir por separado si permite consultas de red. **Actualizar con datos guardados** usa las vacantes y las copias de consultas anteriores. **Actualizar y consultar fuentes públicas** permite una consulta de red para esa ejecución. El histórico inicial de tres meses tiene cobertura parcial. La base puede superar las 1.000 ofertas y muestra rankings antes de llegar a esa cantidad. El volumen real depende de tus criterios y de las fuentes, que conservan sus límites y periodos de espera.
 
 El mes corresponde a la **publicación**; si no se conoce, se usa la primera vez que se encontró la vacante. Una oferta descubierta tarde puede cambiar un mes anterior. Compara los porcentajes junto con el tamaño de cada muestra y revisa si cambiaste tus búsquedas. La actualización diaria requiere que la aplicación esté en ejecución; al volver a abrirla intenta recuperar la actualización pendiente.
 
@@ -52,36 +52,10 @@ La ausencia de TeX no impide preparar o exportar el contenido en texto.
 
 ## 4. Iniciar y cerrar
 
-Desde la raíz del repositorio:
-
-```powershell
-cd app
-bun install --frozen-lockfile --ignore-scripts
-bun test
-bun run typecheck
-bun run dev
-```
-
-Abre `http://127.0.0.1:3210`.
-
-El arranque usa siempre `3210` (o el puerto indicado en `JOBSEARCH_PORT`). Solo si está ocupado prueba los siguientes, hasta 20 puertos adicionales, e informa la dirección efectiva en la consola. Otros errores no cambian el puerto. Si usa un puerto alternativo, configura ese mismo `JOBSEARCH_PORT` para la CLI. No abras instancias adicionales para revisar cambios: reinicia la existente. El puerto `0` queda reservado para pruebas con asignación automática.
-
-Para usar otra carpeta temporal y otro puerto:
-
-```powershell
-$env:JOBSEARCH_DATA_DIR = "$env:TEMP\jobsearch-prueba"
-$env:JOBSEARCH_PORT = "3217"
-bun run dev
-```
-
-Cierra con `Ctrl+C`. Solo debe existir un proceso por carpeta de datos. Si aparece un bloqueo por `owner.lock`, comprueba primero que el proceso anterior ya terminó y elimina únicamente el bloqueo de esa carpeta.
-
-Para ejecutar la versión compilada:
-
-```powershell
-bun run build
-bun run start
-```
+Sigue [los pasos de instalación y arranque](SETUP.md#personal-local-workspace).
+Abre la dirección que imprime la terminal, normalmente `http://127.0.0.1:3210`.
+Para cerrar la app, pulsa `Ctrl+C` en la terminal del servidor. La guía de arranque
+también explica cómo elegir un puerto o separar los datos para una prueba.
 
 ## 5. Primer recorrido recomendado
 
@@ -118,7 +92,9 @@ Abre **Añadir una afirmación y su evidencia** y completa:
 - qué se comprobó;
 - límites, discrepancias y puntos por confirmar.
 
-Marca las dos casillas de autorización y confirmación para guardar una nueva versión. La aplicación conserva las versiones anteriores; no reescribe la historia.
+Autoriza guardar el extracto y aprueba por separado la redacción en cada idioma que quieras usar. Puedes dejar otra redacción pendiente. Las notas internas se conservan en el perfil y no se incluyen en el texto ni en el PDF de un documento nuevo. Si el empleador necesita una aclaración, inclúyela en la redacción que apruebas. La aplicación conserva las versiones anteriores.
+
+En **Preferencias de búsqueda**, puedes indicar residencia, objetivo y modalidades aceptadas para comparar vacantes. Deja sin confirmar los datos que todavía no has decidido.
 
 `Declarada`, `Artefacto observado`, `Ejecución observada`, `Con evidencia contradictoria` y `Sin resolver` son estados diferentes. Una afirmación académica o personal no satisface automáticamente un requisito de años profesionales.
 
@@ -134,9 +110,11 @@ En **Vacantes**, abre **Guardar una vacante** y completa cargo, empresa si apare
 
 ### Revisar requisitos
 
-Selecciona la vacante y abre **Preparar comparación requisito por requisito**. Para cada requisito, copia el texto exacto, indica su ubicación, elige categoría y prioridad, selecciona el resultado de comparación, vincula una afirmación cuando corresponda y escribe la justificación y el alcance de la evidencia. Registra país, modalidad, idioma o años solo si la publicación los exige.
+Selecciona la vacante y abre **Preparar comparación requisito por requisito**. Para cada requisito, copia el texto exacto, indica su ubicación, elige categoría y prioridad, selecciona el resultado de comparación, vincula una afirmación cuando corresponda y escribe la justificación y el alcance de la evidencia. Si una cita no aparece en la publicación, corrígela antes de evaluar. Registra país, modalidad, idioma o años solo si la publicación los exige.
 
-Marca que revisaste todos los requisitos, todas las condiciones obligatorias y la alineación con tus objetivos. La recomendación requiere un inventario revisado, completo y sustentado. Si falta una condición obligatoria, queda desconocida o contradice el perfil, no se recomienda automáticamente.
+Pulsa **Revisar lista antes de evaluar**. Revisa la lista que te muestra la app, marca las confirmaciones que correspondan y pulsa **Evaluar esta lista**. Si cambias el borrador, vuelve a guardar y revisar la lista. Las propuestas del asistente también se evalúan desde la lista guardada. Si una condición obligatoria no está sustentada o la lista está incompleta, la app no recomienda automáticamente.
+
+Para comparar experiencia profesional, elige el ámbito indicado en la vacante. En **Mi perfil**, registra el ámbito de cada afirmación de experiencia y solo los años sustentados en ese ámbito. Por ejemplo, los años de soporte IT no acreditan años de desarrollo. Deja el ámbito sin confirmar si no puedes comprobarlo; el requisito quedará pendiente. Selecciona «Acepta explícitamente cualquier ámbito profesional» solo si la publicación lo indica.
 
 ### Duplicados
 
@@ -146,9 +124,9 @@ Marca que revisaste todos los requisitos, todas las condiciones obligatorias y l
 
 La búsqueda automática admite las fuentes registradas como API pública o RSS (Remotive, Remote OK y el feed RSS de We Work Remotely). LinkedIn e Indeed tienen adaptadores de página pública condicionales: requieren ubicación y confirmación explícita de uso personal de bajo volumen, sin cuenta, cookies ni envío. Cada fuente tiene caché, pausas y un máximo local de intentos en una ventana móvil de 24 horas. Himalayas, Working Nomads, GetOnBoard, Hacker News y YC aparecen como condicionales hasta completar la revisión de contrato o resolver su adaptador; Torre, Wellfound, Elempleo, Magneto y Computrabajo permanecen en importación asistida. Una respuesta vacía, una pausa o un bloqueo de fuente no significa que no existan vacantes.
 
-En **Buscar**, escribe términos separados por comas, selecciona las fuentes, opcionalmente guarda un nombre de criterios y ejecuta **Buscar oportunidades**. Revisa cada resultado antes de recomendarlo o preparar una postulación. Las fuentes no admitidas se pueden trabajar pegando la vacante manualmente.
+En **Buscar**, escribe términos separados por comas, selecciona las fuentes y ejecuta **Buscar oportunidades**. Abre **Vacantes de esta consulta** para ver cuáles son nuevas, cambiaron o ya estaban guardadas. Puedes guardar los términos, las fuentes y los filtros que seleccionaste; confirma los permisos de fuentes condicionales en cada ejecución. Ubicación, modalidad, antigüedad y paginación dependen de la fuente, tal como indica el formulario. Revisa cada resultado antes de recomendarlo o preparar una postulación. Las fuentes no admitidas se pueden trabajar pegando la vacante manualmente.
 
-En **Importar y respaldar**, puedes procesar una alerta o una oferta guardada como `.eml`, HTML, texto, enlace o JSON. La vista previa detecta cargo, empresa, ubicación, enlace de postulación y enlaces Greenhouse, Lever, Ashby, Workable o Workday. Si faltan empresa, ubicación, cargo o enlace de aplicación, debes confirmarlo explícitamente. La importación no inicia sesión, reutiliza cookies ni envía postulaciones; la observación original y cualquier observación ATS relacionada se conservan por separado.
+En **Importar y respaldar**, puedes procesar una alerta o una oferta guardada como `.eml`, HTML, texto, enlace o JSON. La vista previa detecta cargo, empresa, ubicación, enlace de postulación y enlaces Greenhouse, Lever, Ashby, Workable o Workday. Necesitas un cargo y al menos un enlace de origen o de postulación. Si faltan empresa, ubicación o el enlace de postulación, puedes confirmar esos datos faltantes antes de guardar. La importación no inicia sesión, reutiliza cookies ni envía postulaciones; la observación original y cualquier observación ATS relacionada se conservan por separado.
 
 ### Programación local
 
@@ -156,7 +134,9 @@ La programación está desactivada inicialmente. Abre **Programar búsquedas loc
 
 ## 9. Postulaciones
 
-**Preparar postulación** crea un registro local en estado de preparación. No envía nada. En **Postulaciones** puedes definir el siguiente paso y su fecha, abrir el historial, preparar contenido para CV/carta/entrevista, revisar texto y cambios, exportar Markdown, aprobar contenido, preparar un paquete JSON de revisión y registrar respuestas, entrevistas, ofertas o rechazos.
+**Preparar postulación** crea un registro local en estado de preparación o continúa uno que estaba guardado. No envía nada. En **Postulaciones** puedes definir el siguiente paso y su fecha, abrir el historial, preparar contenido para CV/carta/entrevista, revisar texto y cambios, exportar Markdown, aprobar contenido, preparar un paquete JSON de revisión y registrar respuestas, entrevistas, ofertas o rechazos.
+
+En **Entregables que pide la vacante**, anota solo lo que solicita la publicación: por ejemplo, CV y portafolio, o carta y respuestas si las pide. Marca qué elementos están listos. Si cambia la publicación, revisa otra vez la lista. La lista del último CV sigue disponible para comprobar el estado de ese documento.
 
 La redacción nueva debe aprobarse primero en **Mi perfil**. El contenido se construye con afirmaciones elegibles para el idioma de la publicación; las brechas no se rellenan con palabras clave.
 

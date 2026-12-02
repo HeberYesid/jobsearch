@@ -87,7 +87,7 @@ function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => voi
 export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: string) => Promise<void>) {
   const page = el("div", undefined, "market-view");
   const toolbar = el("div", undefined, "market-toolbar");
-  const description = el("p", "Al actualizar, se consultan las fuentes públicas de tus búsquedas activas.", "muted");
+  const description = el("p", "Usa las vacantes guardadas y las copias de consultas anteriores, o autoriza una consulta a fuentes públicas para esta actualización.", "muted");
   const runStatus = el("p", undefined, "market-message muted");
   runStatus.setAttribute("role", "status");
   const runDetails = el("div");
@@ -129,12 +129,17 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
   monthPicker.addEventListener("change", () => { selected.month = monthPicker.value; void loadRanking(); });
   missing.addEventListener("change", () => { selected.missing = missing.checked; void loadRanking(); });
 
-  const refresh = action("Actualizar ahora", () => { void refreshMarket(); });
+  const refresh = action("Actualizar con datos guardados", () => { void refreshMarket(false); });
+  const refreshOnline = action("Actualizar y consultar fuentes públicas", () => { void refreshMarket(true); });
   refresh.className = "primary";
   refresh.setAttribute("aria-describedby", "market-refresh-description");
+  refreshOnline.setAttribute("aria-describedby", "market-refresh-description");
   refresh.disabled = true;
+  refreshOnline.disabled = true;
   description.id = "market-refresh-description";
-  toolbar.append(description, refresh);
+  const refreshActions = el("div", undefined, "detail-actions");
+  refreshActions.append(refresh, refreshOnline);
+  toolbar.append(description, refreshActions);
   panel.append(heading, categories, filterPanel, rankingStatus, results);
   page.append(toolbar, runStatus, panel, runDetails, settingsPanel);
   root.replaceChildren(page);
@@ -160,6 +165,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
   function showSettings(data: MarketSettings, renderEditor = true) {
     settings = data;
     refresh.disabled = !data.searches.some(search => search.enabled);
+    refreshOnline.disabled = !data.searches.some(search => search.enabled && search.sources.length);
     runStatus.textContent = data.last_run ? runSummary(data.last_run) : "Aún no hay una actualización registrada.";
     const { sources = [], warnings = [] } = data.last_run ?? {};
     runDetails.replaceChildren();
@@ -247,12 +253,13 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
     }
   }
 
-  async function refreshMarket() {
+  async function refreshMarket(network: boolean) {
     if (refresh.getAttribute("aria-disabled") === "true") return;
     refresh.setAttribute("aria-disabled", "true");
-    runStatus.textContent = "Consultando fuentes públicas para las búsquedas activas…";
+    refreshOnline.setAttribute("aria-disabled", "true");
+    runStatus.textContent = network ? "Consultando fuentes públicas para las búsquedas activas…" : "Actualizando con datos guardados…";
     try {
-      const run = await api.refresh();
+      const run = await api.refresh(network);
       const saved = await api.settings();
       if (!page.isConnected) return;
       showSettings({ ...saved, last_run: saved.last_run ?? run }, false);
@@ -261,6 +268,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
       runStatus.textContent = marketError(error, "No se pudo actualizar Mercado.");
     } finally {
       refresh.removeAttribute("aria-disabled");
+      refreshOnline.removeAttribute("aria-disabled");
     }
   }
 }
