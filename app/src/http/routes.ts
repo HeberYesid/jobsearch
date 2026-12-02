@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { AppError, array, hash, id, object, text } from "../contracts";
+import { AppError, array, choice, hash, id, object, text } from "../contracts";
 import { repositoryRoot } from "../config";
 import { createBackup, verifyBackup } from "../storage/backup";
 import { Workspace } from "../services/workspace";
@@ -17,6 +17,8 @@ import { rankJobs, RankingService } from "../services/ranking";
 import { reportModel, renderReportHtml } from "../services/report";
 import { marketEvidence, marketJobSkills, marketReport } from "../services/market";
 import type { MarketCollection } from "../services/market-collection";
+import type { WatchedBoards } from "../services/watched-boards";
+import { hiringContact } from "../services/hiring-contacts";
 
 const pendingRequests = new WeakMap<Store, Map<string, { hash: string; path: string; promise: Promise<unknown> }>>();
 
@@ -44,7 +46,7 @@ export function profileSources() {
     return { name, hash: hash(contents), contents, status: "source_declaration_not_approved", warnings: ["Leer la fuente no confirma sus afirmaciones. Revisa contribución, evidencia y redacción por idioma."] };
   });
 }
-export async function route(w: Workspace, request: Request, search: SearchCoordinator, schedules: Schedules, market: MarketCollection): Promise<Response> {
+export async function route(w: Workspace, request: Request, search: SearchCoordinator, schedules: Schedules, market: MarketCollection, boards: WatchedBoards): Promise<Response> {
   const url = new URL(request.url), path = url.pathname, parts = path.split("/").filter(Boolean);
   const documents = new Documents(w);
   const json = (value: unknown, status = 200) => Response.json(value, { status, headers: { "cache-control": "no-store", "x-content-type-options": "nosniff" } });
@@ -68,6 +70,8 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       }
       if (path === "/api/sources") return json({ admitted: search.status(), disabled: disabledSources });
       if (path === "/api/schedules") return json(schedules.list());
+      if (path === "/api/watched-boards") return json(boards.list());
+      if (path === "/api/job-alerts") return json(boards.alerts());
       if (path === "/api/search-presets") return json(search.presets());
       if (path === "/api/outcomes") return json(outcomes(w, { ...(url.searchParams.has("from") ? { from: url.searchParams.get("from") } : {}), ...(url.searchParams.has("to") ? { to: url.searchParams.get("to") } : {}), maturity_days: Number(url.searchParams.get("maturity_days") ?? 14) }));
       if (path === "/api/artifacts") return json(documents.list(text(url.searchParams.get("application_id"), "application_id")).map(artifact => ({ ...artifact, requires_new_draft: documents.requiresNewDraft(artifact) })));
@@ -94,12 +98,23 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         return json({ items: rows.slice(-100), total: rows.length });
       }
       if (path === "/api/jobs" || path === "/api/applications") {
-        const rows = path === "/api/jobs" ? w.jobs() : w.store.list("application");
         const offset = Math.max(0, Math.trunc(Number(url.searchParams.get("offset")) || 0)), limit = Math.min(100, Math.max(1, Math.trunc(Number(url.searchParams.get("limit")) || 50)));
-        return json({ items: rows.slice(offset, offset + limit), total: rows.length, offset, limit });
+        if (path === "/api/applications") {
+          const rows = w.store.list("application");
+          return json({ items: rows.slice(offset, offset + limit), total: rows.length, offset, limit });
+        }
+        const mode = url.searchParams.get("recency"), window = url.searchParams.get("window_hours");
+        if (mode === null && window !== null) throw new AppError("RECENCY_REQUIRED", "Elige qué fecha quieres filtrar.");
+        const recency = mode === null ? undefined : { mode: choice(mode, ["published", "detected"] as const), hours: Number(choice(window ?? "24", ["6", "24", "72"])) as 6 | 24 | 72 };
+        const rows = w.jobs(recency), page = rows.slice(offset, offset + limit), dates = w.jobDates(page.map(job => job.id));
+        return json({ items: page.map(job => ({ ...job, dates: dates.get(job.id) })), total: rows.length, offset, limit });
       }
       if (parts[1] === "jobs" && parts[3] === "reviewed-notes" && parts.length === 4) return json(w.reviewedNotes(parts[2]!));
-      if (parts[1] === "jobs" && parts.length === 3) return json({ job: w.job(parts[2]!), observations: w.observations(parts[2]!) });
+      if (parts[1] === "jobs" && parts[3] === "hiring-contact" && parts.length === 4) return json(hiringContact(w, parts[2]!));
+      if (parts[1] === "jobs" && parts.length === 3) {
+        const job = w.job(parts[2]!);
+        return json({ job, observations: w.observations(job.id), dates: w.jobDates([job.id]).get(job.id) });
+      }
       if (parts[1] === "applications" && parts.length === 3) return json({ application: w.application(parts[2]!), timeline: w.timeline(parts[2]!) });
       if (parts[1] === "applications" && parts[3] === "readiness" && parts.length === 4) return json(documents.readiness(parts[2]!));
       if (parts[1] === "applications" && parts[3] === "deliverables" && parts.length === 4) return json(w.deliveryChecklist(parts[2]!));
@@ -123,6 +138,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (inflight) { if (inflight.hash !== requestHash) throw new AppError("IDEMPOTENCY_CONFLICT", "La acción en curso tiene otro contenido.", 409); return json(await inflight.promise, 201); }
       const operate = async () => {
         if (path === "/api/market/refresh") return market.refresh(input);
+        if (parts[1] === "watched-boards" && parts[3] === "refresh" && parts.length === 4) return boards.refresh(decodeURIComponent(parts[2]!));
         if (path === "/api/search-runs") {
           if (input.preset_id === undefined) parseSearchRequest(input, { requirePortalLocation: true });
           return search.run(input);
@@ -143,6 +159,8 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         else if (parts[1] === "jobs" && parts[3] === "language-review" && parts.length === 4) value = w.reviewJobLanguage(parts[2]!, input.language);
         else if (parts[1] === "jobs" && parts[3] === "duplicate-decisions" && parts.length === 4) value = w.duplicateDecision(parts[2]!, input);
         else if (path === "/api/schedules") value = schedules.save(input);
+        else if (path === "/api/watched-boards") value = boards.save(input);
+        else if (parts[1] === "job-alerts" && parts[3] === "read" && parts.length === 4) value = boards.read(decodeURIComponent(parts[2]!));
         else if (path === "/api/search-presets") value = search.savePreset(input);
         else if (path === "/api/artifacts") value = documents.create(input);
         else if (path === "/api/artifacts/preview") value = documents.preview(input);

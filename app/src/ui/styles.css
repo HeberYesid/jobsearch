@@ -113,6 +113,12 @@ fieldset { min-inline-size: 0; border: 1px solid var(--border); border-radius: 6
 legend { font-weight: 600; padding-inline: 6px; }
 .jobs-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-block: 0 18px; }
 .jobs-toolbar p { margin: 0; font-size: .875rem; color: var(--muted); }
+.recency-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; max-inline-size: none; }
+.recency-filters .field { flex: 1 1 12rem; margin: 0; }
+.recency-filters > button { margin: 0; }
+.watched-boards { margin-block-end: 24px; }
+.watched-board { border-block-start: 1px solid var(--border); padding-block: 12px; overflow-wrap: anywhere; }
+.contact-address { overflow-wrap: anywhere; font-weight: 600; }
 .job-capture { margin-block-end: 24px; }
 .split { display: grid; grid-template-columns: minmax(260px, .85fr) minmax(0, 1.65fr); align-items: start; gap: 24px; }
 .job-list { min-inline-size: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); overflow: clip; }

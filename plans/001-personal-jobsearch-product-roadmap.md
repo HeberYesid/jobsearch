@@ -26,6 +26,7 @@ This is the single continuing plan for this initiative. Update this file when di
 | E5 scheduled collection | IN_PROGRESS | Persistent opt-in scheduler and fake-clock/cache tests pass; user frequency unselected, real scheduled run pending |
 | E6 interviews and measured improvement | IN_PROGRESS | Version-bound labels, interview notes/packets and honest cohort reports implemented; actual labeled pool/outcomes pending |
 | Mercado: demanda e histórico mensual | Verificado localmente, 2026-11-29 | `JOBSEARCH_PDF_SMOKE=1 bun run test`: 99 pruebas aprobadas. Con fuentes simuladas, 1.021 vacantes sin duplicarse al repetir la carga; Python pasó de #12 a #8 y volvió a #12 sin desaparecer del histórico. En navegador se comprobó el recorrido del ranking a la frase del anuncio en escritorio y móvil. La prueba no mide la cobertura real de los portales. |
+| Vacancy recency, Ashby watchlist and published contact | First delivery verified with fixtures, 2026-12-01 | See the [first delivery checkpoint](#first-delivery-checkpoint--2026-12-01). |
 
 Agent operating rules:
 
@@ -1178,4 +1179,14 @@ The existing dirty/untracked tree was preserved. See the
   MDN reading was used instead. No approval/security controls were changed.
 - Normal production service started separately on loopback 3210. Real profile,
   draft, label and wall-clock schedule acceptance remain pending above. No
-  employer message, submission, OS service, commit, push or deployment occurred.
+employer message, submission, OS service, commit, push or deployment occurred.
+
+### First delivery checkpoint — 2026-12-01
+
+- Base `8a9bbfc`, linked worktree on `new-features`. The candidate authorized the first delivery: rolling vacancy dates, Ashby public boards with in-app alerts, and contact extraction from stored postings. No new subscription, credential or sending workflow.
+- `GET /api/jobs` retains the default review order and pagination envelope. The explicit 6/24/72-hour views filter canonical vacancies before pagination. Original publication, last publication and first detection retain separate evidence; the monthly Market contract is unchanged.
+- Ashby's [public posting contract](https://developers.ashbyhq.com/docs/public-job-posting-api) defines `publishedAt` as last publication and `workplaceType` as the modality. The watchlist uses local limits and shares the existing coordinator. Automatic refresh is opt-in, the baseline creates no alert, and unsuccessful reads leave the prior inventory intact. To reverse operation, pause the board; saved vacancies and applications remain.
+- On-demand contact lookup reads the latest stored posting evidence, with a separate response from job exports and assistant packets. It displays the published excerpt and points to the official channel when a form is requested. Copy and navigation create no application events.
+- RED established for each slice: unfiltered jobs page, missing watchlist endpoint, and missing contact endpoint. GREEN on Bun 1.3.14: `bun test --timeout 30000` (106 passed, 1 optional PDF test skipped, 0 failures), `bun run typecheck`, and `bun run build`. The tests use a fake clock and injected transport for Ashby. They cover baseline, partial responses, shared backoff and locking, opt-in recovery, restart, title edits, republication, alias/read state, expiry and confirmed submissions.
+- Browser: synthetic workspace at 1366 and 375 px; added a board, observed loading and recovery after an incomplete response, opened one alert by keyboard, copied a published address, and checked both recency views. The mobile recency scan returned 23 axe-core passes and no violations. The isolated browser and server were closed. No employer board or destination was contacted.
+- Live board behavior has not been verified. Greenhouse, contacts from separate official pages, startup funding signals and application-channel metrics remain outside this delivery.

@@ -7,17 +7,19 @@ import { SearchCoordinator } from "./services/search";
 import { Schedules } from "./services/schedules";
 import { MarketCollection } from "./services/market-collection";
 import type { Transport } from "./acquisition/http";
+import { WatchedBoards } from "./services/watched-boards";
 
-export function startServer(options: { dataDir?: string; port?: number; fallbackOnOccupied?: boolean; sourceTransport?: Transport } = {}) {
+export function startServer(options: { dataDir?: string; port?: number; fallbackOnOccupied?: boolean; sourceTransport?: Transport; clock?: () => number } = {}) {
   const preferredPort = options.port ?? 3210;
   if (!Number.isInteger(preferredPort) || preferredPort < 0 || preferredPort > 65535) throw new Error("JOBSEARCH_PORT debe ser un entero entre 0 y 65535.");
   const store = new Store(options.dataDir ?? defaultDataDir);
   let schedules: Schedules, market: MarketCollection;
   let server: ReturnType<typeof Bun.serve>;
   try {
-    const workspace = new Workspace(store);
-    const search = new SearchCoordinator(workspace, { fetch: options.sourceTransport });
-    schedules = new Schedules(store, search);
+    const workspace = new Workspace(store, options.clock);
+    const search = new SearchCoordinator(workspace, { fetch: options.sourceTransport, clock: options.clock });
+    const boards = new WatchedBoards(workspace, search, options.clock);
+    schedules = new Schedules(store, search, options.clock, boards);
     market = new MarketCollection(workspace, search);
     for (let port = preferredPort; ; port++) {
       try {
@@ -34,7 +36,7 @@ export function startServer(options: { dataDir?: string; port?: number; fallback
             }
             // La actualización puede esperar varias fuentes en serie (15 s por fuente).
             if (request.method === "POST" && url.pathname === "/api/market/refresh") server.timeout(request, 120);
-            return route(workspace, request, search, schedules, market);
+            return route(workspace, request, search, schedules, market, boards);
           },
         });
         break;

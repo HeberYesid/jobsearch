@@ -9,6 +9,8 @@ export type MarketJobLink = { id: string; canonical_id: string | null };
 export type MarketDateFields = {
   id: string; job_id: string; observation_id: string | null; posted_at: string | null;
   publication_precision: Job["publication_precision"] | null; captured_at: string | null; fetched_at: string | null;
+  publication_basis: Job["publication_basis"] | null; source: string | null; source_url: string | null;
+  source_import_id: string | null;
   legacy_posted_at: unknown; legacy_first_seen: unknown;
 };
 export type MarketJobText = Pick<Job, "id" | "title" | "company" | "source" | "language"> & { description: string };
@@ -104,9 +106,9 @@ export class Store {
       AND rowid > (SELECT rowid FROM records WHERE kind='market_search' AND id=?)`).all(searchId);
     return new Set(rows.map(row => row.id));
   }
-  latestSourceSnapshot<T extends RecordValue>(source: string): T | null {
-    const row = this.db.query<{ payload: string }, [string]>(`SELECT payload FROM records WHERE kind='source_cache'
-      AND json_extract(payload,'$.source')=? ORDER BY rowid DESC LIMIT 1`).get(source);
+  latestSourceSnapshot<T extends RecordValue>(source: string, scope: string | null = null): T | null {
+    const row = this.db.query<{ payload: string }, [string, string | null]>(`SELECT payload FROM records WHERE kind='source_cache'
+      AND json_extract(payload,'$.source')=? AND json_extract(payload,'$.scope') IS ? ORDER BY rowid DESC LIMIT 1`).get(source, scope);
     return row ? JSON.parse(row.payload) as T : null;
   }
   *sourceSnapshotsSince<T extends RecordValue>(since: string, sourceIds: readonly string[]): Iterable<T> {
@@ -145,15 +147,18 @@ export class Store {
     if (!jobIds.length) return [];
     return this.db.query<MarketDateFields, [string]>(`WITH selected AS (SELECT value AS id FROM json_each(?)),
       observations AS (
-        SELECT row.id, row.payload, selected.id AS job_id FROM selected JOIN records row ON row.id=selected.id AND row.kind='job'
+         SELECT row.id, row.payload, row.rowid AS record_order, selected.id AS job_id FROM selected JOIN records row ON row.id=selected.id AND row.kind='job'
         UNION ALL
-        SELECT row.id, row.payload, selected.id AS job_id FROM selected JOIN records row ON row.parent_id=selected.id AND row.kind='observation'
+         SELECT row.id, row.payload, row.rowid AS record_order, selected.id AS job_id FROM selected JOIN records row ON row.parent_id=selected.id AND row.kind='observation'
       ) SELECT id, job_id, json_extract(payload, '$.observation_id') AS observation_id,
-        json_extract(payload, '$.posted_at') AS posted_at, json_extract(payload, '$.publication_precision') AS publication_precision,
-        json_extract(payload, '$.captured_at') AS captured_at, json_extract(payload, '$.fetched_at') AS fetched_at,
+         json_extract(payload, '$.posted_at') AS posted_at, json_extract(payload, '$.publication_precision') AS publication_precision,
+         json_extract(payload, '$.captured_at') AS captured_at, json_extract(payload, '$.fetched_at') AS fetched_at,
+         json_extract(payload, '$.publication_basis') AS publication_basis, json_extract(payload, '$.source') AS source,
+         coalesce(json_extract(payload, '$.source_url'), json_extract(payload, '$.url')) AS source_url,
+         json_extract(payload, '$.source_import_id') AS source_import_id,
         CASE WHEN json_type(payload, '$.raw.legacy.posted_at')='text' THEN json_extract(payload, '$.raw.legacy.posted_at') END AS legacy_posted_at,
         CASE WHEN json_type(payload, '$.raw.legacy.first_seen')='text' THEN json_extract(payload, '$.raw.legacy.first_seen') END AS legacy_first_seen
-      FROM observations`).all(JSON.stringify(jobIds));
+       FROM observations ORDER BY captured_at, record_order`).all(JSON.stringify(jobIds));
   }
   marketJobTexts(jobIds: readonly string[]): MarketJobText[] {
     if (!jobIds.length) return [];

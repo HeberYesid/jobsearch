@@ -33,17 +33,17 @@
 \newcommand{\coverdate}[1]{\def\@coverdate{#1}}
 \newcommand{\coversubject}[1]{\def\@coversubject{#1}}
 
-% ---- defaults (placeholders) ----
-\covername{[YOUR_NAME]}
-\coveraddress{[YOUR_ADDRESS]}
-\coverphone{[YOUR_PHONE]}
-\coveremail{[YOUR_EMAIL]}
-\coverlink{[YOUR_LINK]}
-\recipientname{[RECIPIENT_NAME]}
-\recipientcompany{[COMPANY_NAME]}
-\recipientaddress{[COMPANY_ADDRESS]}
+% ---- defaults (literal placeholders, including underscores) ----
+\covername{\detokenize{[YOUR_NAME]}}
+\coveraddress{\detokenize{[YOUR_ADDRESS]}}
+\coverphone{\detokenize{[YOUR_PHONE]}}
+\coveremail{\detokenize{[YOUR_EMAIL]}}
+\coverlink{\detokenize{[YOUR_LINK]}}
+\recipientname{\detokenize{[RECIPIENT_NAME]}}
+\recipientcompany{\detokenize{[COMPANY_NAME]}}
+\recipientaddress{\detokenize{[COMPANY_ADDRESS]}}
 \coverdate{\today}
-\coversubject{[JOB_TITLE]}
+\coversubject{\detokenize{[JOB_TITLE]}}
 
 % ---- header block ----
 \newcommand{\makeheader}{%
