@@ -1,4 +1,5 @@
 import { AppError, array, choice, identifier, object, strings, text } from "../contracts";
+import { occupationalScopeIds, type OccupationalScope } from "./occupational-scopes";
 
 export type Language = "es" | "en";
 export type Contact = { id: string; name: string; email: string; phone: string; location: string; links: string[]; approved_at: string; [key: string]: unknown };
@@ -11,7 +12,7 @@ export type Claim = {
   contribution: string; status: "draft" | "confirmed" | "withdrawn";
   evidence_status: "declared" | "artifact_observed" | "run_observed" | "conflicted" | "unresolved";
   evidence_ids: string[]; caveats: string; variants: Partial<Record<Language, string>>; approved_languages: Language[];
-  facts: { cefr?: string; professional_years?: number };
+  facts: { cefr?: string; professional_years?: number; occupational_scope?: OccupationalScope };
 };
 export type Profile = {
   id: string; created_at: string; source_summary: string; input_hash: string; approved: boolean;
@@ -32,6 +33,10 @@ export function parseClaim(value: unknown): Claim {
   if (facts.professional_years !== undefined && (typeof facts.professional_years !== "number" || !Number.isFinite(facts.professional_years) || facts.professional_years < 0 || facts.professional_years > 60)) throw new AppError("INVALID_YEARS");
   if (approved.some(lang => !["es", "en"].includes(lang))) throw new AppError("INVALID_LANGUAGE");
   if (approved.some(lang => !variants[lang])) throw new AppError("MISSING_APPROVED_WORDING", "Cada idioma aprobado necesita su redacción correspondiente.");
+  const scope = facts.occupational_scope === undefined ? undefined : choice(facts.occupational_scope, occupationalScopeIds);
+  if (scope && (c.context !== "professional" || c.category !== "experience")) {
+    throw new AppError("INVALID_EXPERIENCE_SCOPE", "Registra el ámbito laboral solo en una afirmación de experiencia profesional.");
+  }
   return {
     id: identifier(c.id), category: text(c.category, "category", false, 100),
     context: choice(c.context, ["professional", "academic", "personal", "collaborative", "unknown"]),
@@ -40,7 +45,8 @@ export function parseClaim(value: unknown): Claim {
     evidence_ids: strings(c.evidence_ids), caveats: text(c.caveats, "caveats", true),
     variants: Object.fromEntries((["es", "en"] as const).filter(lang => variants[lang]).map(lang => [lang, text(variants[lang], lang)])),
     approved_languages: approved as Language[],
-    facts: { ...(facts.cefr ? { cefr: choice(facts.cefr, ["A1", "A2", "B1", "B2", "C1", "C2"]) } : {}), ...(facts.professional_years !== undefined ? { professional_years: facts.professional_years as number } : {}) },
+    facts: { ...(facts.cefr ? { cefr: choice(facts.cefr, ["A1", "A2", "B1", "B2", "C1", "C2"]) } : {}),
+      ...(facts.professional_years !== undefined ? { professional_years: facts.professional_years as number } : {}), ...(scope ? { occupational_scope: scope } : {}) },
   };
 }
 export function eligible(profile: Profile, language: Language) {

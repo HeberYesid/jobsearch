@@ -159,6 +159,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         else if (path === "/api/profile/versions") value = w.createProfile(input);
         else if (path === "/api/applications") value = w.prepare(text(input.vacancy_id, "vacancy_id"));
         else if (parts[1] === "applications" && parts[3] === "deliverables" && parts.length === 4) value = w.saveDeliveryChecklist(parts[2]!, input);
+        else if (path === "/api/requirement-inventories") value = w.createRequirementInventory(input);
         else if (path === "/api/evaluations") value = w.evaluate(input);
         else if (parts[1] === "evaluations" && parts[3] === "overrides" && parts.length === 4) value = w.overrideEvaluation(parts[2]!, input);
         else if (parts[1] === "applications" && parts[3] === "events" && parts.length === 4) value = w.event(parts[2]!, input);

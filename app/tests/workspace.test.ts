@@ -134,10 +134,14 @@ test("typed assistant requirement proposals are validated and accepted only as p
   expect(() => w.previewRequirements({ ...response, requirements: [{ ...response.requirements[0], claim_id: "nonexistent" }] })).toThrow();
   expect(() => w.previewRequirements({ ...response, requirements: [{ ...response.requirements[0], text: "COBOL required" }] })).toThrow("no aparece en la publicación");
   const previous = w.store.insert("requirements_preview", { ...preview, id: "legacy-preview", requirements: [{ ...response.requirements[0], text: "COBOL required" }] });
-  expect(() => w.acceptRequirements(previous.id, true)).toThrow("no aparece en la publicación");
+  expect(() => w.acceptRequirements(previous.id, true)).toThrow("Vuelve a generar la vista previa");
   expect(() => w.acceptRequirements(preview.id, false)).toThrow();
   const accepted = w.acceptRequirements(preview.id, true);
   expect(accepted.inventory_status).toBe("pending_review"); expect(w.store.list("evaluation")).toHaveLength(0);
+  expect(w.acceptRequirements(preview.id, true).id).toBe(accepted.id);
+  const result = w.evaluate({ profile_version: p.id, vacancy_id: j.id, job_observation_id: j.observation_id,
+    requirement_inventory_id: accepted.id, inventory_reviewed: true, inventory_complete_asserted: true, role_aligned: true });
+  expect(result).toMatchObject({ requirement_inventory_id: accepted.id, tier: "recommended", results: preview.requirements });
 });
 
 test("preparar una vacante importada como guardada avanza la misma postulación una sola vez", () => {

@@ -112,7 +112,9 @@ En **Vacantes**, abre **Guardar una vacante** y completa cargo, empresa si apare
 
 Selecciona la vacante y abre **Preparar comparación requisito por requisito**. Para cada requisito, copia el texto exacto, indica su ubicación, elige categoría y prioridad, selecciona el resultado de comparación, vincula una afirmación cuando corresponda y escribe la justificación y el alcance de la evidencia. Si una cita no aparece en la publicación, corrígela antes de evaluar. Registra país, modalidad, idioma o años solo si la publicación los exige.
 
-Marca que revisaste todos los requisitos, todas las condiciones obligatorias y la alineación con tus objetivos. La recomendación requiere un inventario revisado, completo y sustentado. Si falta una condición obligatoria, queda desconocida o contradice el perfil, no se recomienda automáticamente.
+Pulsa **Revisar lista antes de evaluar**. Revisa la lista que te muestra la app, marca las confirmaciones que correspondan y pulsa **Evaluar esta lista**. Si cambias el borrador, vuelve a guardar y revisar la lista. Las propuestas del asistente también se evalúan desde la lista guardada. Si una condición obligatoria no está sustentada o la lista está incompleta, la app no recomienda automáticamente.
+
+Para comparar experiencia profesional, elige el ámbito indicado en la vacante. En **Mi perfil**, registra el ámbito de cada afirmación de experiencia y solo los años sustentados en ese ámbito. Por ejemplo, los años de soporte IT no acreditan años de desarrollo. Deja el ámbito sin confirmar si no puedes comprobarlo; el requisito quedará pendiente. Selecciona «Acepta explícitamente cualquier ámbito profesional» solo si la publicación lo indica.
 
 ### Duplicados
 

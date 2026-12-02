@@ -49,7 +49,9 @@ test("documents use exact approved language claims, immutable application versio
     expect(docs.preview(input).content).not.toContain("synthetic@example.org");
     expect(docs.preview({ ...input, contact_id: contact.id }).content).toContain("synthetic@example.org");
     const r = { id: "java-required", text: "Java required", locator: "Synthetic requirement", category: "skill", priority: "required", outcome: "supported", claim_id: "java", rationale: "Narrow Java project claim", interpretation: {} };
-    const evaluation = w.evaluate({ profile_version: p.id, vacancy_id: j.id, requirements: [r, { ...r, id: "docker-gap", text: "Docker preferred", priority: "preferred", claim_id: null, outcome: "gap_confirmed" }], inventory_reviewed: true, inventory_complete_asserted: true, role_aligned: true });
+    const context = { profile_version: p.id, vacancy_id: j.id, job_observation_id: j.observation_id };
+    const inventory = w.createRequirementInventory({ ...context, requirements: [r, { ...r, id: "docker-gap", text: "Docker preferred", priority: "preferred", claim_id: null, outcome: "gap_confirmed" }] });
+    const evaluation = w.evaluate({ ...context, requirement_inventory_id: inventory.id, inventory_reviewed: true, inventory_complete_asserted: true, role_aligned: true });
     const checked = docs.preview({ ...input, evaluation_id: evaluation.id, keywords: ["Java", "Docker"] });
     expect(checked.keyword_coverage).toMatchObject({ numerator: 1, denominator: 2 });
     expect(checked.keyword_coverage.items.find(item => item.keyword === "Docker")).toMatchObject({ present: false, supported: false });

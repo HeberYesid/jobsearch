@@ -24,6 +24,12 @@ actuales antes de retomar un plan.
 Status values: `TODO`, `IN PROGRESS`, `DONE`, `BLOCKED` (with one-line reason),
 `REJECTED` (with one-line rationale).
 
+**Avance de 003 y 004:** la evaluación manual y la del asistente usan una lista
+guardada por versión de publicación y perfil. La comparación de experiencia
+profesional distingue el ámbito laboral y deja pendiente el requisito si falta
+confirmarlo. Quedan fuera de esta entrega la reparación de datos históricos,
+los requisitos compuestos y las confirmaciones de horario y salario.
+
 ## Dependency notes
 
 - Plan 002 reuses the local SQLite, evidence, document, scheduler, and source

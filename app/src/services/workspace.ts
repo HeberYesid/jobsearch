@@ -8,7 +8,7 @@ import { Store } from "../storage/database";
 import * as packets from "./assistant-packets";
 import * as imports from "./imports";
 import * as sourceImports from "./source-imports";
-import { evaluateRequirements, rulesVersion, type Evaluation } from "../domain/matching";
+import { compareRequirements, evaluateInventory, rulesVersion, type Evaluation, type RequirementInventory } from "../domain/matching";
 
 /** Domain boundary shared by HTTP, UI and future loopback CLI clients. */
 export class Workspace {
@@ -33,10 +33,37 @@ export class Workspace {
       return { ...job, expired, current_evaluation: current && !current.stale ? { id: current.id, tier: current.tier, coverage: current.coverage } : null };
     }).sort((a, b) => Number(!!a.canonical_id) - Number(!!b.canonical_id) || rank[a.current_evaluation?.tier ?? "not_evaluated"] - rank[b.current_evaluation?.tier ?? "not_evaluated"]);
   }
-  evaluate(value: unknown) {
+  private requirementContext(value: unknown) {
     const input = object(value), job = this.job(text(input.vacancy_id, "vacancy_id"));
-    if (input.job_observation_id !== undefined && input.job_observation_id !== job.observation_id) throw new AppError("STALE_POSTING", "La publicación cambió. Vuelve a abrir la vacante y revisa sus requisitos.", 409);
-    return this.store.insert("evaluation", evaluateRequirements(this.profile(text(input.profile_version, "profile_version")), job, input));
+    if (input.job_observation_id !== job.observation_id) throw new AppError("STALE_POSTING", "La publicación cambió. Vuelve a abrir la vacante y revisa sus requisitos.", 409);
+    const profileId = text(input.profile_version, "profile_version");
+    if (this.store.list<Profile>("profile").at(-1)?.id !== profileId) throw new AppError("STALE_PROFILE", "El perfil cambió. Vuelve a revisar los requisitos con la versión actual.", 409);
+    return { input, job, profile: this.profile(profileId) };
+  }
+  createRequirementInventory(value: unknown) {
+    const { input, job, profile } = this.requirementContext(value);
+    const inventory: RequirementInventory = {
+      id: id(), vacancy_id: job.id, profile_version: profile.id, job_observation_id: job.observation_id, rules_version: rulesVersion,
+      requirements: compareRequirements(profile, job, input.requirements), inventory_status: "pending_review", created_at: now(),
+    };
+    return this.store.insert("requirement_inventory", inventory, job.id);
+  }
+  evaluate(value: unknown) {
+    const input = object(value);
+    if (input.requirements !== undefined || input.requirement_inventory_id === undefined) {
+      throw new AppError("USE_SAVED_REQUIREMENTS", "Guarda y revisa la lista de requisitos antes de evaluar. Envía solo el identificador de esa lista.");
+    }
+    const { job, profile } = this.requirementContext(input);
+    const inventory = this.store.get<RequirementInventory>("requirement_inventory", identifier(input.requirement_inventory_id));
+    if (!inventory) throw new AppError("INVENTORY_NOT_FOUND", "No se encontró la lista guardada.", 404);
+    if (inventory.vacancy_id !== job.id || inventory.profile_version !== profile.id || inventory.job_observation_id !== job.observation_id || inventory.rules_version !== rulesVersion) {
+      throw new AppError("STALE_INVENTORY", "La lista guardada no corresponde a la vacante, el perfil o las reglas vigentes. Prepara otra lista antes de evaluar.", 409);
+    }
+    const eligibleIds = new Set([...eligible(profile, "es").usable, ...eligible(profile, "en").usable].map(claim => claim.id));
+    if (inventory.requirements.some(requirement => requirement.claim_id && requirement.evidence_ids.length && !eligibleIds.has(requirement.claim_id))) {
+      throw new AppError("STALE_INVENTORY_EVIDENCE", "Cambió la evidencia de la lista guardada. Vuelve a revisar los requisitos.", 409);
+    }
+    return this.store.insert("evaluation", evaluateInventory(profile, inventory, input), inventory.id);
   }
   evaluation(evaluationId: string) {
     const e = this.store.get<Evaluation>("evaluation", evaluationId);
