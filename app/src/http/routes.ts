@@ -74,7 +74,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (path === "/api/job-alerts") return json(boards.alerts());
       if (path === "/api/search-presets") return json(search.presets());
       if (path === "/api/outcomes") return json(outcomes(w, { ...(url.searchParams.has("from") ? { from: url.searchParams.get("from") } : {}), ...(url.searchParams.has("to") ? { to: url.searchParams.get("to") } : {}), maturity_days: Number(url.searchParams.get("maturity_days") ?? 14) }));
-      if (path === "/api/artifacts") return json(documents.list(text(url.searchParams.get("application_id"), "application_id")));
+      if (path === "/api/artifacts") return json(documents.list(text(url.searchParams.get("application_id"), "application_id")).map(artifact => ({ ...artifact, requires_new_draft: documents.requiresNewDraft(artifact) })));
       if (parts[1] === "artifacts" && parts[3] === "renders" && parts.length === 4) return json(w.store.list<RenderReport>("artifact_render").filter(r => r.artifact_id === parts[2]).map(r => ({ ...r, visual_reviews: w.store.list("visual_review").filter(v => v.render_id === r.id) })));
       if (parts[1] === "renders" && parts[3] === "pdf" && parts.length === 4) {
         const report = w.store.get<RenderReport>("artifact_render", parts[2]!);
@@ -117,6 +117,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       }
       if (parts[1] === "applications" && parts.length === 3) return json({ application: w.application(parts[2]!), timeline: w.timeline(parts[2]!) });
       if (parts[1] === "applications" && parts[3] === "readiness" && parts.length === 4) return json(documents.readiness(parts[2]!));
+      if (parts[1] === "applications" && parts[3] === "deliverables" && parts.length === 4) return json(w.deliveryChecklist(parts[2]!));
       if (parts[1] === "evaluations" && parts.length === 3) return json(w.evaluation(parts[2]!));
       if (path === "/api/evaluations") return json(w.store.list("evaluation").filter(e => !url.searchParams.get("vacancy_id") || e.vacancy_id === url.searchParams.get("vacancy_id")).map(e => w.evaluation(e.id)));
       if (path === "/api/requirement-inventories") return json(w.store.list("requirement_inventory").filter(r => r.vacancy_id === url.searchParams.get("vacancy_id")));
@@ -175,6 +176,8 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         else if (parts[1] === "evaluations" && parts[3] === "quality-reviews" && parts.length === 4) value = w.reviewQuality(parts[2]!, input);
         else if (path === "/api/profile/versions") value = w.createProfile(input);
         else if (path === "/api/applications") value = w.prepare(text(input.vacancy_id, "vacancy_id"));
+        else if (parts[1] === "applications" && parts[3] === "deliverables" && parts.length === 4) value = w.saveDeliveryChecklist(parts[2]!, input);
+        else if (path === "/api/requirement-inventories") value = w.createRequirementInventory(input);
         else if (path === "/api/evaluations") value = w.evaluate(input);
         else if (parts[1] === "evaluations" && parts[3] === "overrides" && parts.length === 4) value = w.overrideEvaluation(parts[2]!, input);
         else if (parts[1] === "applications" && parts[3] === "events" && parts.length === 4) value = w.event(parts[2]!, input);

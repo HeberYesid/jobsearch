@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { AppError, array, choice, hash, id, now, object, strings, text } from "../contracts";
 import type { Workspace } from "./workspace";
 import type { Contact, Profile } from "../domain/profile";
+import { documentContext } from "../domain/profile";
 import type { RenderReport } from "./pdf";
 export function literalMention(body: string, phrase: string) {
   const source = body.normalize("NFC").toLowerCase().replace(/\s+/g, " "), term = phrase.normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
@@ -19,6 +20,7 @@ export type Artifact = {
   version: number; language: "es" | "en"; kind: "cv" | "cover_letter" | "interview_notes"; created_at: string;
   relative_path: string; input_hash: string; file_hash: string; blocks: { claim_id: string; text: string; evidence_ids: string[] }[];
   contact?: Contact | null;
+  content_policy?: "approved_wording_only";
   keyword_checks?: KeywordCheck[];
   checks: { compile: "not_run"; extraction: "not_run"; visual_review: "not_run"; content_review: "not_run" };
   [key: string]: unknown;
@@ -31,6 +33,11 @@ export class Documents {
     if (!artifact) throw new AppError("ARTIFACT_NOT_FOUND", "Documento no encontrado.", 404);
     return artifact;
   }
+  requiresNewDraft(artifact: Artifact) {
+    if (artifact.content_policy === "approved_wording_only") return false;
+    const profile = this.w.store.get<Profile>("profile", artifact.profile_version);
+    return !profile || profile.claims.some(claim => claim.caveats && artifact.blocks.some(block => block.claim_id === claim.id));
+  }
   readiness(applicationId: string) {
     const app = this.w.application(applicationId), artifacts = this.list(app.id);
     const latest = artifacts.filter(a => a.kind === "cv").at(-1);
@@ -38,6 +45,7 @@ export class Documents {
     const add = (name: string, passed: boolean, pending = "pending") => checks.push({ name, status: passed ? "passed" : pending });
     add("cv_selected", !!latest);
     if (latest) {
+      if (this.requiresNewDraft(latest)) add("private_notes_excluded", false, "stale");
       add("sources_current", latest.profile_version === this.w.store.list("profile").at(-1)?.id && latest.job_observation_id === this.w.job(app.vacancy_id).observation_id, "stale");
       const eligible = this.w.eligibleClaims(latest.profile_version, latest.language).usable;
       add("claims_eligible", latest.blocks.every(b => eligible.some(c => c.id === b.claim_id && c.variants[latest.language] === b.text)));
@@ -133,9 +141,10 @@ export class Documents {
     if (evaluation && (evaluation.stale || evaluation.profile_version !== p.id || evaluation.job_observation_id !== job.observation_id)) throw new AppError("STALE_EVALUATION");
     const keywords = strings(input.keywords ?? []).map(s => s.trim());
     if (keywords.length > 30 || new Set(keywords.map(k => k.toLowerCase())).size !== keywords.length) throw new AppError("INVALID_KEYWORDS");
+    if (keywords.length && !evaluation) throw new AppError("KEYWORDS_REQUIRE_EVALUATION", "Elige una evaluación para comprobar los términos o deja ese campo vacío.");
     const keywordChecks: KeywordCheck[] = keywords.map(keyword => {
       const requirements = evaluation?.results.filter(r => literalMention(r.text, keyword)) ?? [];
-      if (!requirements.length) throw new AppError("KEYWORD_NOT_IN_REQUIREMENTS");
+      if (!requirements.length) throw new AppError("KEYWORD_NOT_IN_REQUIREMENTS", `«${keyword}» no aparece en los requisitos de la evaluación elegida. Corrige el término, quítalo o elige otra evaluación.`);
       return { keyword, requirement_ids: requirements.map(r => r.id), supported: requirements.some(r => r.outcome === "supported" && r.drafting_eligible && blocks.some(b => b.claim_id === r.claim_id)), present: blocks.some(b => literalMention(b.text, keyword)) };
     });
     const version = this.list(application.id).length + 1, directory = join("artifacts", application.id, String(version));
@@ -143,9 +152,12 @@ export class Documents {
     if (input.contact_id && !contact) throw new AppError("CONTACT_NOT_FOUND");
     const body = [`# ${language === "es" ? "Borrador para revisión" : "Draft for review"}`, "", `${job.title}${job.company ? ` — ${job.company}` : ""}`, "",
       ...(contact ? [contact.name, [contact.email, contact.phone, contact.location].filter(Boolean).join(" · "), ...contact.links, ""] : []),
-      ...blocks.flatMap(b => { const c = eligible.find(c => c.id === b.claim_id)!; return [`${b.text}`, ...(c.context !== "professional" ? [`(${language === "es" ? "Contexto" : "Context"}: ${c.context})`] : []), ...(c.caveats ? [c.caveats] : []), ""]; })].join("\n");
+      ...blocks.flatMap(b => {
+        const context = documentContext(eligible.find(c => c.id === b.claim_id)!, language);
+        return [b.text, ...(context ? [`(${context})`] : []), ""];
+      })].join("\n");
     const artifact: Artifact = { id: id(), application_id: application.id, profile_version: p.id, job_observation_id: job.observation_id, evaluation_id: evaluationId,
-      version, language, kind, created_at: now(), relative_path: join(directory, "document.md"), input_hash: hash({ profile: p.input_hash, observation: job.input_hash, evaluationId, kind, blocks, contact, keywordChecks }), file_hash: hash(body), blocks, contact, keyword_checks: keywordChecks,
+      version, language, kind, created_at: now(), relative_path: join(directory, "document.md"), input_hash: hash({ profile: p.input_hash, observation: job.input_hash, evaluationId, kind, blocks, contact, keywordChecks, body }), file_hash: hash(body), blocks, contact, keyword_checks: keywordChecks, content_policy: "approved_wording_only",
       checks: { compile: "not_run", extraction: "not_run", visual_review: "not_run", content_review: "not_run" } };
     return { artifact, body };
   }
@@ -160,6 +172,7 @@ export class Documents {
   review(artifactId: string, accepted: boolean) {
     if (!accepted) throw new AppError("ACCEPTANCE_REQUIRED");
     const a = this.get(artifactId), app = this.w.application(a.application_id);
+    if (this.requiresNewDraft(a)) throw new AppError("PRIVATE_NOTES_IN_LEGACY_DOCUMENT", "Prepara una nueva versión: esta versión anterior puede incluir notas internas.", 409);
     if (a.profile_version !== this.w.store.list<Profile>("profile").at(-1)?.id || a.job_observation_id !== this.w.job(app.vacancy_id).observation_id) throw new AppError("STALE_ARTIFACT");
     const eligible = this.w.eligibleClaims(a.profile_version, a.language).usable;
     if (a.blocks.some(b => !eligible.some(c => c.id === b.claim_id && c.variants[a.language] === b.text))) throw new AppError("INELIGIBLE_CLAIM");

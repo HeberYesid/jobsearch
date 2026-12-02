@@ -29,6 +29,7 @@ test("la UI lee los ajustes sin mutar y solo ejecuta POST por las acciones expl√
   await market.settings();
   await market.saveSettings(settings);
   await market.refresh();
+  await market.refresh(true);
 
-  expect(calls).toEqual([["market/settings", undefined], ["market/settings", settings], ["market/refresh", { opt_in: true }]]);
+  expect(calls).toEqual([["market/settings", undefined], ["market/settings", settings], ["market/refresh", { opt_in: false }], ["market/refresh", { opt_in: true }]]);
 });

@@ -16,10 +16,25 @@ test("source snapshots reuse one actual attempt across query variants and preser
   const b = await service.run({ sources: ["remotive"], keywords: ["java", "backend"] });
   expect(attempts).toBe(1); expect(a.status).toBe("success"); expect(b.sources[0]?.from_cache).toBe(true);
   const j = w.store.list("job")[0]!;
+  expect(a.matches).toEqual([{ id: j.id, title: "Backend intern", company: "Synthetic", change: "new" }]);
+  expect(b.matches).toEqual([{ id: j.id, title: "Backend intern", company: "Synthetic", change: "unchanged" }]);
   expect(j.source).toBe("remotive"); expect(j.verification).toBe("observed_in_source"); expect(j.evaluation_state).toBe("not_evaluated");
   expect(j.url).toContain("remotive.com/"); expect(j.apply_url).toBeNull();
   expect(w.store.list("evaluation")).toHaveLength(0);
   expect(w.observations(j.id)).toHaveLength(1);
+});
+
+test("una consulta distingue un cambio de texto de una simple descarga nueva", async () => {
+  const w = fixture();
+  let time = Date.parse("2026-11-10T12:00:00Z"), description = "Backend Java";
+  const service = new SearchCoordinator(w, { clock: () => time, fetch: async () => Response.json({ jobs: [{ ...remotive.jobs[0], description }] }) });
+  const criteria = { sources: ["remotive"], keywords: ["backend"] };
+  const first = await service.run(criteria);
+  time += 7 * 3_600_000;
+  expect((await service.run(criteria)).matches?.[0]?.change).toBe("unchanged");
+  time += 7 * 3_600_000;
+  description = "Backend Java y SQL";
+  expect((await service.run(criteria)).matches?.[0]).toMatchObject({ id: first.vacancy_ids[0], change: "updated" });
 });
 
 test("RemoteOK preserves original and application URLs; a second source failure yields partial results", async () => {

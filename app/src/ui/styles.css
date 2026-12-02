@@ -217,6 +217,7 @@ tbody tr:hover { background: var(--hover); }
 .market-share span { display: block; width: 5rem; height: .25rem; margin: .2rem 0 0 auto; border-radius: .25rem; background: linear-gradient(to right, var(--accent) var(--share), var(--border) var(--share)); }
 .market-toolbar, .market-dialog-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px 20px; }
 .market-toolbar > p { margin: 0; font-size: .9rem; }
+.market-toolbar > .detail-actions { margin: 0; }
 .market-message { margin-block: 12px; }
 .market-message:empty { margin: 0; }
 .market-panel { min-inline-size: 0; margin-block: 20px; padding: clamp(14px, 2.6vw, 28px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }

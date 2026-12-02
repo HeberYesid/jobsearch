@@ -3,9 +3,16 @@ import { SourceError, SourceHttp, type SourceSnapshot, type Transport } from "..
 import { sources, type SourceId } from "../acquisition/registry";
 import { portalAdapters, type PortalJob } from "../acquisition/portal-contract";
 import type { Workspace } from "./workspace";
+import type { Job } from "../domain/jobs";
 import { parseDetailRequest, parseSearchRequest, type DetailRequest, type SearchRequest } from "./search-contract";
 export type SourceRun = { source: SourceId; status: string; count: number; from_cache: boolean; fetched_at: string | null; code: string | null; next_allowed_at: string | null };
-export type SearchRun = { id: string; status: string; criteria: unknown; started_at: string; finished_at: string | null; sources: SourceRun[]; vacancy_ids: string[]; [key: string]: unknown };
+type SearchMatch = { id: string; title: string; company: string | null; change: "new" | "updated" | "unchanged" };
+export type SearchRun = { id: string; status: string; criteria: unknown; started_at: string; finished_at: string | null; sources: SourceRun[]; vacancy_ids: string[]; matches?: SearchMatch[]; [key: string]: unknown };
+
+function comparablePosting(job: Job) {
+  return JSON.stringify([job.title, job.company, job.text, job.location, job.salary, job.language,
+    job.url, job.apply_url, job.posted_at, job.expires_at, job.location_restrictions, job.timezone_restrictions]);
+}
 export class SearchCoordinator {
   private running = false;
   private http: SourceHttp;
@@ -37,7 +44,7 @@ export class SearchCoordinator {
     });
   }
   savePreset(value: unknown) {
-    const input = object(value), parsed = parseSearchRequest(input), selected = this.parseSources(parsed.sources), keywords = strings(parsed.keywords);
+    const input = object(value), parsed = parseSearchRequest(input, { requirePortalLocation: true }), selected = this.parseSources(parsed.sources), keywords = strings(parsed.keywords);
     if (!selected.length || !keywords.length || keywords.length > 20 || new Set(selected).size !== selected.length) throw new AppError("INVALID_SEARCH_CRITERIA");
     const { opt_in: _optIn, ...criteria } = parsed;
     return this.w.store.insert("search_preset", { id: id(), name: text(input.name, "name", false, 200), ...criteria, sources: selected, keywords, created_at: now() });
@@ -179,12 +186,14 @@ export class SearchCoordinator {
     if (this.running) throw new AppError("SEARCH_BUSY", "Ya hay una búsqueda en curso.", 409);
     const request = object(value), preset = request.preset_id ? this.w.store.get("search_preset", text(request.preset_id, "preset_id")) : null;
     if (request.preset_id && !preset) throw new AppError("PRESET_NOT_FOUND");
-    const input = parseSearchRequest(preset ?? request), selected = this.parseSources(input.sources);
+    const input = parseSearchRequest(preset ? { ...preset, opt_in: request.opt_in } : request), selected = this.parseSources(input.sources);
     const keywords = input.keywords.map(s => s.toLowerCase());
+    const previous = new Map(this.w.store.list<Job>("job").map(job => [job.id, comparablePosting(job)]));
+    const captured = new Map<string, Job>();
     this.running = true;
-    const run: SearchRun = { id: id(), status: "running", criteria: { ...input, sources: selected, keywords }, preset_id: preset?.id ?? null, started_at: now(), finished_at: null, sources: [], vacancy_ids: [] };
-    this.w.store.insert("search_run", run);
+    const run: SearchRun = { id: id(), status: "running", criteria: { ...input, sources: selected, keywords }, preset_id: preset?.id ?? null, started_at: now(), finished_at: null, sources: [], vacancy_ids: [], matches: [] };
     try {
+      this.w.store.insert("search_run", run);
       for (const source of selected) {
         if (source === "linkedin" || source === "indeed") {
           if (!input.location) {
@@ -194,9 +203,8 @@ export class SearchCoordinator {
           try {
             const portal = await this.runPortal(source, input);
             const matching = portal.jobs.filter(j => keywords.some(k => `${j.title} ${j.description ?? ""}`.toLowerCase().includes(k)));
-            this.w.store.atomic(() => { for (const job of matching) this.capturePortalJob(job, portal.fetched_at, String(job.source_snapshot_id ?? id())); });
-            const jobs = this.w.store.list<any>("job");
-            run.vacancy_ids.push(...matching.map(job => jobs.find(row => row.source === source && row.source_record_id === job.source_record_id)?.id).filter((value): value is string => typeof value === "string"));
+            const jobs = this.w.store.atomic(() => matching.map(job => this.capturePortalJob(job, portal.fetched_at, String(job.source_snapshot_id ?? id()))));
+            for (const job of jobs) captured.set(job.id, job);
             run.sources.push({ source, status: matching.length ? "success" : "success_empty", count: matching.length, from_cache: false, fetched_at: portal.fetched_at, code: null, next_allowed_at: null });
           } catch (error) {
             const message = error instanceof Error ? error.message : String(error), code = error instanceof AppError ? error.code : message.split(":")[0];
@@ -213,17 +221,16 @@ export class SearchCoordinator {
         try {
           const snapshot = await this.http.snapshot(source);
           const matching = snapshot.jobs.filter(j => keywords.some(k => `${j.title} ${j.text}`.toLowerCase().includes(k)));
-          this.w.store.atomic(() => {
-            for (const job of matching) {
-              const vacancy = this.w.captureJob({ ...job, text: job.text || job.title, raw_source: job.raw, attribution: job.attribution ?? sources[source].attribution }, { source, recordId: job.source_id, fetchedAt: snapshot.fetched_at, snapshotId: snapshot.source_snapshot_id });
-              run.vacancy_ids.push(vacancy.id);
-            }
-          });
+          const jobs = this.w.store.atomic(() => matching.map(job => this.w.captureJob({ ...job, text: job.text || job.title, raw_source: job.raw, attribution: job.attribution ?? sources[source].attribution }, { source, recordId: job.source_id, fetchedAt: snapshot.fetched_at, snapshotId: snapshot.source_snapshot_id })));
+          for (const job of jobs) captured.set(job.id, job);
           run.sources.push({ source, status: matching.length ? "success" : "success_empty", count: matching.length, from_cache: snapshot.from_cache, fetched_at: snapshot.fetched_at, code: null, next_allowed_at: null });
         } catch (error) {
           run.sources.push({ source, status: error instanceof SourceError ? error.outcome : "failed", count: 0, from_cache: false, fetched_at: null, code: error instanceof AppError ? error.code : "SOURCE_FAILED", next_allowed_at: error instanceof SourceError ? error.nextAllowedAt : null });
         }
       }
+      run.vacancy_ids = [...captured.keys()];
+      run.matches = [...captured.values()].map(job => ({ id: job.id, title: job.title, company: job.company,
+        change: !previous.has(job.id) ? "new" : previous.get(job.id) === comparablePosting(job) ? "unchanged" : "updated" }));
       const success = run.sources.filter(s => ["success", "success_empty"].includes(s.status)).length;
       run.status = success === selected.length ? run.vacancy_ids.length ? "success" : "success_empty" : success ? "partial" : "failed";
       if (run.sources.every(s => s.status === "canceled")) run.status = "canceled";

@@ -129,7 +129,7 @@ export function createMarketApi(request: <T>(path: string, body?: unknown) => Pr
     jobSkills: (id: string) => request<JobSkills>(`market/jobs/${encodeURIComponent(id)}/skills`),
     settings: () => request<MarketSettings>("market/settings"),
     saveSettings: (settings: EditableMarketSettings) => request<MarketSettings>("market/settings", settings),
-    refresh: () => request<MarketRun>("market/refresh", { opt_in: true }),
+    refresh: (network = false) => request<MarketRun>("market/refresh", { opt_in: network }),
   };
 }
 

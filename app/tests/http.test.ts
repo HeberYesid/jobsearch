@@ -91,6 +91,52 @@ test("HTTP manual flow preserves unknowns and timeline, rejects fabricated submi
   const child = Bun.spawn([process.execPath, "src/cli.ts", "health"], { cwd: join(import.meta.dir, ".."), env: { ...process.env, JOBSEARCH_PORT: new URL(app.url).port }, stdout: "pipe", stderr: "pipe" });
   expect(await new Response(child.stdout).text()).toContain('"status":"ready"');
   expect(await child.exited).toBe(0);
+  const report = Bun.spawn([process.execPath, "src/cli.ts", "report", "--format", "html"], { cwd: join(import.meta.dir, ".."), env: { ...process.env, JOBSEARCH_PORT: new URL(app.url).port }, stdout: "pipe", stderr: "pipe" });
+  expect(await new Response(report.stdout).text()).toContain("<!doctype html>");
+  expect(await report.exited).toBe(0);
+});
+
+test("la evaluación usa solo la lista guardada para ese perfil y esa publicación", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-http-inventory-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const app = startServer({ dataDir: dir, port: 0 }); cleanup.push(() => app.close());
+  const post = (path: string, body: unknown, key = crypto.randomUUID()) => fetch(new URL(`api/${path}`, app.url), {
+    method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify(body),
+  });
+  const create = async (path: string, body: unknown) => {
+    const response = await post(path, body);
+    expect(response.status).toBe(201);
+    return response.json() as Promise<{ id: string; observation_id: string }>;
+  };
+  const profileInput = { approved: true, source_summary: "Prueba de inventario", preferences: {}, claims: [], evidence: [] };
+  const profile = await create("profile/versions", profileInput);
+  const posting = { title: "Práctica", text: "Se requiere:\nPython. Docker es deseable.", language: "es", url: "https://example.org/inventario" };
+  const job = await create("jobs", posting);
+  const context = { profile_version: profile.id, vacancy_id: job.id, job_observation_id: job.observation_id };
+  const requirement = { id: "python", text: "Se requiere: Python.", locator: "Primera frase", category: "skill", priority: "required", outcome: "unknown", rationale: "Falta evidencia" };
+  const flags = { inventory_reviewed: true, inventory_complete_asserted: true, role_aligned: true };
+  expect((await post("evaluations", { ...context, ...flags, requirements: [requirement] })).status).toBe(400);
+  const inventory = await create("requirement-inventories", { ...context, requirements: [requirement] });
+  const evaluation = { ...context, ...flags, requirement_inventory_id: inventory.id };
+
+  const replacement = { ...requirement, text: "Docker es deseable.", priority: "preferred" };
+  expect((await post("evaluations", { ...evaluation, requirements: [replacement] })).status).toBe(400);
+  const other = await create("jobs", { ...posting, url: "https://example.org/otra-vacante" });
+  expect((await post("evaluations", { ...evaluation, vacancy_id: other.id, job_observation_id: other.observation_id })).status).toBe(409);
+  const key = crypto.randomUUID(), result = await post("evaluations", evaluation, key);
+  expect(result.status).toBe(201);
+  const saved = await result.json();
+  expect(saved).toMatchObject({ requirement_inventory_id: inventory.id, tier: "needs_information",
+    results: [{ text: requirement.text, priority: "required", quote_source: { start: 0, end: requirement.text.length } }] });
+  expect(await (await post("evaluations", evaluation, key)).json()).toEqual(saved);
+  expect(await (await fetch(new URL("api/evaluations", app.url))).json()).toHaveLength(1);
+
+  const newProfile = await create("profile/versions", profileInput);
+  expect((await post("evaluations", { ...evaluation, profile_version: newProfile.id })).status).toBe(409);
+  expect((await post("evaluations", evaluation)).status).toBe(409);
+  const freshInventory = await create("requirement-inventories", { ...context, profile_version: newProfile.id, requirements: [requirement] });
+  await create("jobs", { ...posting, text: `${posting.text} Se amplió el plazo.` });
+  expect((await post("evaluations", { ...evaluation, profile_version: newProfile.id, requirement_inventory_id: freshInventory.id })).status).toBe(409);
 });
 
 test("concurrent retries share one search run and backup waits until acquisition is idle", async () => {
