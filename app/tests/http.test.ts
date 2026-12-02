@@ -7,6 +7,22 @@ import { startServer } from "../src/server";
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); });
 
+test("job recency filters before pagination and keeps the default order and envelope", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-http-recency-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const app = startServer({ dataDir: dir, port: 0, clock: () => Date.parse("2026-12-01T15:00:00Z") });
+  cleanup.push(() => app.close());
+  for (const [title, posted_at] of [["Recent", "2026-12-01T12:00:00Z"], ["Old", "2026-11-01T15:00:00Z"]]) {
+    const response = await fetch(new URL("api/jobs", app.url), { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify({ title, text: "Synthetic", language: "en", posted_at }) });
+    expect(response.status).toBe(201);
+  }
+  const get = (query: string) => fetch(new URL(`api/jobs?${query}`, app.url));
+  expect(await (await get("limit=1")).json()).toMatchObject({ items: [{ title: "Old" }], total: 2, offset: 0, limit: 1 });
+  expect(await (await get("limit=1&recency=published&window_hours=6")).json()).toMatchObject({ items: [{ title: "Recent", dates: { original_publication: { value: "2026-12-01T12:00:00Z", precision: "instant" } } }], total: 1, offset: 0, limit: 1 });
+  expect(await (await get("offset=1&recency=published&window_hours=6")).json()).toMatchObject({ items: [], total: 1 });
+  expect((await get("recency=published&window_hours=12")).status).toBe(400);
+});
+
 test("el servidor conserva el puerto preferido y solo cambia si está ocupado", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jobsearch-ports-"));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));

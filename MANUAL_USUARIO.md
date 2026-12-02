@@ -104,7 +104,15 @@ Los contactos se guardan por separado de la evidencia. Solo se insertan en un do
 
 ### Guardar una publicación
 
-En **Vacantes**, abre **Guardar una vacante** y completa cargo, empresa si aparece, enlace original, texto completo, idioma, ubicación y salario tal como aparecen. Los campos ausentes quedan desconocidos. La fuente manual conserva el texto original y la fecha de captura.
+En **Vacantes**, abre **Guardar una vacante** y completa cargo, empresa si aparece, enlace original, texto completo, idioma, ubicación y salario tal como aparecen. Puedes indicar la fecha original si figura en la fuente. Los campos ausentes quedan desconocidos. La fuente manual conserva el texto original y la fecha de captura.
+
+### Filtrar por fecha
+
+En **Vista de vacantes**, elige **Publicadas recientemente** o **Detectadas recientemente**, selecciona las últimas **6, 24 o 72 horas** y aplica el filtro. Son ventanas móviles contadas desde el momento de la consulta. La primera vista exige que la fuente respalde una publicación original con hora y zona; una fecha que solo indica el día queda en la lista general. Ashby informa la **última publicación registrada**. El **primer hallazgo** es la observación más antigua del grupo de duplicados: una vacante detectada hoy pudo publicarse antes. Las horas se muestran en la zona de Bogotá.
+
+### Buscar un contacto de contratación
+
+En la ficha, pulsa **Buscar contacto**. Si el texto guardado publica un correo para postular, verás la dirección, el extracto y la fuente. Puedes usar **Copiar dirección**; si el navegador bloquea el portapapeles, selecciona y copia el texto. Si la publicación pide un formulario o no se encuentra un correo de contratación, abre el canal oficial. Copiar o abrir un enlace no registra ningún envío; la postulación y el mensaje los haces tú. La app no verifica si el buzón recibe mensajes.
 
 ### Revisar requisitos
 
@@ -123,6 +131,12 @@ La búsqueda automática admite las fuentes registradas como API pública o RSS 
 En **Buscar**, escribe términos separados por comas, selecciona las fuentes, opcionalmente guarda un nombre de criterios y ejecuta **Buscar oportunidades**. Revisa cada resultado antes de recomendarlo o preparar una postulación. Las fuentes no admitidas se pueden trabajar pegando la vacante manualmente.
 
 En **Importar y respaldar**, puedes procesar una alerta o una oferta guardada como `.eml`, HTML, texto, enlace o JSON. La vista previa detecta cargo, empresa, ubicación, enlace de postulación y enlaces Greenhouse, Lever, Ashby, Workable o Workday. Si faltan empresa, ubicación, cargo o enlace de aplicación, debes confirmarlo explícitamente. La importación no inicia sesión, reutiliza cookies ni envía postulaciones; la observación original y cualquier observación ATS relacionada se conservan por separado.
+
+### Seguir empresas en Ashby
+
+En **Buscar → Empresas vigiladas**, abre **Añadir tablero de Ashby**. Usa el enlace público del tablero (`https://jobs.ashbyhq.com/empresa`), escribe un nombre y separa por comas los términos del cargo que te interesan. Puedes mantener hasta 20 tableros activos. **Actualizar tablero** establece el inventario la primera vez, sin emitir avisos. Después, un cargo nuevo que coincide con tus términos y admite Colombia según la fuente genera un aviso dentro de la app; una ubicación ambigua queda para revisión en **Vacantes**. Abre el aviso para ver la ficha y marcarlo como leído.
+
+En **Ajustes del tablero** puedes activar la revisión cada hora o pausar el tablero. El PC y la app deben estar en marcha. Las consultas manuales y automáticas comparten la caché y respetan las pausas del proveedor, así que el siguiente intento puede tardar más de una hora. Pausar el tablero conserva tus vacantes y postulaciones. Este flujo usa la API pública y no requiere suscripciones ni credenciales (**$0**).
 
 ### Programación local
 

@@ -9,10 +9,11 @@ import * as packets from "./assistant-packets";
 import * as imports from "./imports";
 import * as sourceImports from "./source-imports";
 import { evaluateRequirements, rulesVersion, type Evaluation } from "../domain/matching";
+import { recencyTime, vacancyDates, type Recency } from "./recency";
 
 /** Domain boundary shared by HTTP, UI and future loopback CLI clients. */
 export class Workspace {
-  constructor(readonly store: Store) {}
+  constructor(readonly store: Store, private clock = Date.now) {}
   contact() { return this.store.list<Contact>("candidate_contact").at(-1) ?? null; }
   saveContact(value: unknown): Contact {
     const input = object(value);
@@ -23,15 +24,25 @@ export class Workspace {
       phone: text(input.phone, "phone", true, 100), location: text(input.location, "location", true, 500),
       links: strings(input.links ?? []).slice(0, 10).map(link => safeUrl(link)!), approved_at: now() });
   }
-  jobs() {
+  jobDates(ids?: readonly string[]) { return vacancyDates(this.store, ids); }
+  jobs(recency?: Recency) {
     const evaluations = this.store.list<Evaluation>("evaluation");
     const rank = { recommended: 0, needs_information: 1, not_evaluated: 2, stretch: 3, low_fit: 4, blocked: 5 };
-    return this.store.list<Job>("job").toReversed().map(job => {
+    const time = this.clock();
+    let jobs = this.store.list<Job>("job").toReversed();
+    if (recency) {
+      const dates = this.jobDates(), since = time - recency.hours * 3_600_000;
+      jobs = jobs.filter(job => !job.canonical_id).map(job => ({ job, at: recencyTime(dates.get(job.id), recency.mode) }))
+        .filter(({ at }) => at >= since && at <= time)
+        .sort((a, b) => b.at - a.at || a.job.id.localeCompare(b.job.id)).map(({ job }) => job);
+    }
+    const projected = jobs.map(job => {
       const latest = evaluations.findLast(e => e.vacancy_id === job.id);
       const current = latest ? this.evaluation(latest.id) : null;
-      const expired = typeof job.expires_at === "string" && Number.isFinite(Date.parse(job.expires_at)) && Date.parse(job.expires_at) <= Date.now();
+      const expired = typeof job.expires_at === "string" && Date.parse(job.expires_at) <= time;
       return { ...job, expired, current_evaluation: current && !current.stale ? { id: current.id, tier: current.tier, coverage: current.coverage } : null };
-    }).sort((a, b) => Number(!!a.canonical_id) - Number(!!b.canonical_id) || rank[a.current_evaluation?.tier ?? "not_evaluated"] - rank[b.current_evaluation?.tier ?? "not_evaluated"]);
+    });
+    return recency ? projected : projected.sort((a, b) => Number(!!a.canonical_id) - Number(!!b.canonical_id) || rank[a.current_evaluation?.tier ?? "not_evaluated"] - rank[b.current_evaluation?.tier ?? "not_evaluated"]);
   }
   evaluate(value: unknown) {
     const input = object(value);
@@ -130,7 +141,7 @@ export class Workspace {
   job(jobId: string): Job {
     const job = this.store.get<Job>("job", jobId);
     if (!job) throw new AppError("JOB_NOT_FOUND", "Vacante no encontrada.", 404);
-    const expired = typeof job.expires_at === "string" && Number.isFinite(Date.parse(job.expires_at)) && Date.parse(job.expires_at) <= Date.now();
+    const expired = typeof job.expires_at === "string" && Date.parse(job.expires_at) <= this.clock();
     return { ...job, expired, language_status: job.language_status ?? (job.source === "manual" ? "candidate_selected" : "pending_review") };
   }
   canonicalJobId(jobId: string): string {
@@ -145,7 +156,9 @@ export class Workspace {
   reviewJobLanguage(jobId: string, language: unknown): Job {
     const job = this.job(jobId), observation = this.store.get<Observation>("observation", job.observation_id)!;
     const input = { ...object(observation.raw), language: choice(language, ["es", "en"]), language_reviewed: true };
-    return this.captureJob(input, job.source !== "manual" && typeof job.source_record_id === "string" && typeof job.fetched_at === "string" ? { source: job.source, recordId: job.source_record_id, fetchedAt: job.fetched_at } : undefined);
+    return this.captureJob(input, job.source !== "manual" && typeof job.source_record_id === "string" && typeof job.fetched_at === "string" ? {
+      source: job.source, recordId: job.source_record_id, fetchedAt: job.fetched_at, snapshotId: job.source_snapshot_id, jobId: job.id,
+    } : undefined);
   }
   duplicateDecision(primaryId: string, value: unknown) {
     const input = object(value), secondary = this.job(text(input.secondary_id, "secondary_id")), action = choice(input.action, ["merge", "unmerge"]);
@@ -170,20 +183,23 @@ export class Workspace {
     }
     return pairs;
   }
-  captureJob(value: unknown, provenance?: { source: string; recordId: string; fetchedAt: string; snapshotId?: string }): Job {
+  captureJob(value: unknown, provenance?: { source: string; recordId: string; fetchedAt: string; snapshotId?: string; jobId?: string }): Job {
     const input = object(value), url = safeUrl(input.url, true), applyUrl = safeUrl(input.apply_url, true), discoveryUrl = safeUrl(input.discovery_url, true);
     const sourceCanonical = url ? canonicalUrl(url) : null, applicationIdentity = applyUrl ? canonicalUrl(applyUrl) : null;
     const requisitionId = text(input.requisition_id ?? input.job_id, "requisition_id", true, 200) || null;
     const requisitionIdentity = requisitionId ? `${(text(input.company, "company", true, 500) || "").trim().toLowerCase()}:${requisitionId}` : null;
     const identity = provenance ? `${provenance.source}:${provenance.recordId}` : sourceCanonical ?? applicationIdentity ?? requisitionIdentity ?? `manual:${id()}`;
-    const existing = this.store.findMatchingJob(identity, sourceCanonical, applicationIdentity, requisitionIdentity);
+    const existing = provenance?.jobId ? this.job(provenance.jobId) : this.store.findMatchingJob(identity, sourceCanonical, applicationIdentity, requisitionIdentity);
     if (provenance && existing && existing.fetched_at === provenance.fetchedAt && (existing.input_hash === hash(input) || input.language_reviewed !== true && existing.language_status === "candidate_selected" && existing.text === input.text)) return existing;
     const preserveReviewedLanguage = !!provenance && input.language_reviewed !== true && existing?.language_status === "candidate_selected" && existing.text === input.text;
     const posted = text(input.posted_at, "posted_at", true, 40) || null;
     if (posted && (!/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(posted) || !Number.isFinite(Date.parse(posted)))) throw new AppError("INVALID_DATE");
     const expiresRaw = text(input.expires_at, "expires_at", true, 40) || null;
     if (expiresRaw && (!/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(expiresRaw) || !Number.isFinite(Date.parse(expiresRaw)))) throw new AppError("INVALID_DATE");
-    const expires = expiresRaw ? instant(expiresRaw) : null;
+    const ashby = provenance?.source === "ashby" && input.publication_basis === "latest";
+    const expires = expiresRaw ? instant(expiresRaw) : ashby ? existing?.expires_at ?? null : null;
+    const verification = ashby && (existing?.verification === "closed_observed" || existing?.verification === "unavailable")
+      ? existing.verification : provenance ? "observed_in_source" : "unverified";
     const listField = (value: unknown, name: string) => {
       if (value === undefined || value === null) return [];
       return array(value, 20).map(item => text(item, name, false, 300));
@@ -195,7 +211,7 @@ export class Workspace {
       language_status: input.language_reviewed !== false && (!provenance || input.language_reviewed === true || preserveReviewedLanguage) ? "candidate_selected" : "pending_review",
       salary: text(input.salary, "salary", true, 1000) || null, location: text(input.location, "location", true, 1000) || null,
       posted_at: posted, publication_precision: !posted ? "unknown" : posted.includes("T") ? "instant" : "date",
-      captured_at: now(), verification: provenance ? "observed_in_source" : "unverified", source: provenance?.source ?? "manual", input_hash: hash(input), evaluation_state: "not_evaluated",
+      captured_at: new Date(this.clock()).toISOString(), verification, source: provenance?.source ?? "manual", input_hash: hash(input), evaluation_state: "not_evaluated",
       source_url: url, canonical_url: sourceCanonical, discovery_url: discoveryUrl,
       application_identity: applicationIdentity, expires_at: expires,
       requisition_identity: requisitionIdentity,
@@ -203,6 +219,9 @@ export class Workspace {
       timezone_restrictions: listField(input.timezone_restrictions, "timezone_restrictions"),
       attribution: text(input.attribution, "attribution", true, 500) || null,
       ...(provenance ? { source_record_id: provenance.recordId, source_snapshot_id: provenance.snapshotId, fetched_at: provenance.fetchedAt } : {}),
+      ...(ashby ? { publication_basis: "latest" as const,
+        work_mode: input.work_mode === undefined ? undefined : choice(input.work_mode, ["remote", "hybrid", "onsite"] as const),
+        colombia_eligibility: choice(input.colombia_eligibility, ["compatible", "incompatible", "unknown"] as const) } : {}),
       canonical_id: existing?.canonical_id ?? null,
     };
     return this.store.atomic(() => {

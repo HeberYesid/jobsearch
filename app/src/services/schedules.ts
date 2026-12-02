@@ -2,6 +2,7 @@ import { AppError, array, id, now, object, strings, text } from "../contracts";
 import { sources, type SourceId } from "../acquisition/registry";
 import { Store } from "../storage/database";
 import type { SearchCoordinator } from "./search";
+import type { WatchedBoards } from "./watched-boards";
 export type Schedule = {
   id: string; sources: SourceId[]; keywords: string[]; frequency_hours: number; enabled: boolean;
   timezone: "America/Bogota"; next_due_at: string; missed_intervals: number; last_run_id: string | null; last_outcome: string | null;
@@ -9,7 +10,7 @@ export type Schedule = {
 };
 export class Schedules {
   private active?: Promise<void>; private timer?: ReturnType<typeof setInterval>; private stopping = false;
-  constructor(private store: Store, private search: SearchCoordinator, private clock = Date.now) {}
+  constructor(private store: Store, private search: SearchCoordinator, private clock = Date.now, private boards?: WatchedBoards) {}
   list() { return this.store.list<Schedule>("schedule"); }
   private parseSources(value: unknown): SourceId[] {
     if (!Array.isArray(value) || value.length > 100) throw new AppError("INVALID_ARRAY");
@@ -53,7 +54,16 @@ export class Schedules {
       const current = this.store.get<Schedule>("schedule", s.id)!;
       this.store.update("schedule", { ...current, last_run_id: s.last_run_id, last_outcome: s.last_outcome });
     }
+    if (!this.stopping) await this.boards?.tick();
   }
-  start() { if (!this.timer) { this.timer = setInterval(() => { void this.tick().catch(() => undefined); }, 30_000); this.timer.unref(); } }
+  start() {
+    if (this.timer) return;
+    this.timer = setInterval(() => { void this.tick().catch(() => undefined); }, 30_000);
+    this.timer.unref();
+    if (this.boards) {
+      this.active = this.boards.tick().finally(() => { this.active = undefined; });
+      void this.active.catch(() => undefined);
+    }
+  }
   async close() { this.stopping = true; if (this.timer) clearInterval(this.timer); await this.search.close(); await this.active; }
 }

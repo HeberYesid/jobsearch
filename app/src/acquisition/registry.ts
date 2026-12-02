@@ -50,6 +50,16 @@ const base = {
   fields: ["title", "company", "url", "apply_url", "text", "location", "posted_at", "expires_at", "location_restrictions", "timezone_restrictions", "source_record_id", "source_snapshot_id", "attribution"],
 } as const;
 
+// Ashby's public posting API documents a board-scoped, read-only GET. These
+// ceilings are local choices; the public contract does not publish a quota.
+export const ashbyBoardPolicy = {
+  ...base, id: "ashby", name: "Ashby", mode: "public_api", state: "admitted", enabled: true,
+  endpoint: "https://api.ashbyhq.com/posting-api/job-board/", format: "json", domains: ["api.ashbyhq.com"],
+  policy_url: "https://developers.ashbyhq.com/docs/public-job-posting-api", reviewed_at: "2026-12-01", attribution: "Ashby",
+  chosen_daily_attempts: 480, cooldown_ms: 5_000, cache_ms: 3_600_000,
+  board_daily_attempts: 24, board_cooldown_ms: 3_600_000,
+} as const satisfies SourceDefinition & { board_daily_attempts: number; board_cooldown_ms: number };
+
 export const sources = {
   remotive: { ...base, id: "remotive", name: "Remotive", mode: "public_api", state: "admitted", enabled: true, endpoint: "https://remotive.com/api/remote-jobs?category=software-dev", format: "json", domains: ["remotive.com"], policy_url: "https://github.com/remotive-com/remote-jobs-api", reviewed_at: "2026-11-10", attribution: "Remotive", publication_lag_hours: 24, official_daily_guidance: 4 },
   remoteok: { ...base, id: "remoteok", name: "Remote OK", mode: "public_api", state: "admitted", enabled: true, endpoint: "https://remoteok.com/api", format: "json", domains: ["remoteok.com"], policy_url: "https://remoteok.com/faq", reviewed_at: "2026-11-10", attribution: "Remote OK" },
