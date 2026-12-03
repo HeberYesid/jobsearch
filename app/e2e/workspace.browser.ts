@@ -45,13 +45,14 @@ async function saveVacancy(page: Page, title: string, posting: string) {
   await capture.getByLabel("Cargo (obligatorio)").fill(title);
   await capture.getByLabel("Texto completo de la vacante (obligatorio)").fill(posting);
   await capture.getByRole("button", { name: "Guardar vacante" }).click();
-  await expect(page.getByRole("status")).toHaveText("Vacante guardada con su texto original.");
+  await expect(page.locator("#status")).toHaveText("Vacante guardada con su texto original.");
 }
 
 test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante", async ({ page }) => {
   const title = "Práctica backend de prueba";
   const quote = "Se requiere Python.";
   const wording = "Implementé una API en Python en un proyecto académico.";
+  const status = page.locator("#status");
   await page.goto("/");
   await page.getByRole("button", { name: "Mi perfil", exact: true }).click();
   await page.getByText("Añadir una afirmación y su evidencia", { exact: true }).click();
@@ -65,10 +66,12 @@ test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante"
   await profile.getByLabel("Autorizo conservar este extracto en el almacenamiento privado local.").check();
   await profile.getByLabel("Confirmo mi contribución y apruebo esta redacción en español.").check();
   await profile.getByRole("button", { name: "Guardar nueva versión del perfil" }).click();
-  await expect(page.getByRole("status")).toContainText("Nueva versión guardada");
+  await expect(status).toContainText("Nueva versión guardada");
 
   await page.getByRole("button", { name: "Vacantes", exact: true }).click();
   await saveVacancy(page, title, `${quote} Se aceptan proyectos académicos.`);
+  // El panel de habilidades tiene su propio aviso y puede coexistir con el general.
+  await page.getByText("Ver habilidades y frases de respaldo", { exact: true }).click();
   await page.getByText("Preparar comparación requisito por requisito", { exact: true }).click();
   await page.getByRole("button", { name: "Añadir requisito", exact: true }).click();
   const requirement = page.getByRole("group", { name: "Requisito de la publicación" });
@@ -83,7 +86,7 @@ test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante"
   const reviewHeading = page.getByRole("heading", { name: "Revisa esta lista guardada" });
   const evaluate = page.getByRole("button", { name: "Evaluar esta lista" });
   await reviewList.click();
-  await expect(page.getByRole("status")).toContainText("no aparece en la publicación");
+  await expect(status).toContainText("no aparece en la publicación");
   await expect(evaluate).toHaveCount(0);
 
   await requirementText.fill(quote);
@@ -97,7 +100,7 @@ test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante"
   await page.getByLabel("Revisé toda la publicación y esta lista incluye las condiciones obligatorias relevantes.").check();
   await page.getByLabel("El cargo corresponde a mis objetivos confirmados.").check();
   await evaluate.click();
-  await expect(page.getByRole("status")).toHaveText("Evaluación guardada con la lista y las versiones que revisaste.");
+  await expect(status).toHaveText("Evaluación guardada con la lista y las versiones que revisaste.");
   const recommended = page.getByRole("heading", { name: "Recomendada según los requisitos revisados" });
   await expect(recommended).toBeVisible();
   await expect(page.getByText("Requisitos obligatorios sustentados: 1/1. Requisitos evaluados: 1/1.")).toBeVisible();
@@ -111,15 +114,16 @@ test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante"
 test("el siguiente paso y el historial sobreviven una recarga sin registrar un envío", async ({ page }) => {
   const title = "Analista de datos de prueba";
   const nextAction = "Revisar si solicitan carta de presentación";
+  const status = page.locator("#status");
   await page.goto("/");
   await saveVacancy(page, title, "Se requiere SQL.");
   await page.getByRole("button", { name: "Preparar postulación" }).click();
   await expect(page.getByRole("heading", { name: "Postulaciones", exact: true })).toBeVisible();
-  await expect(page.getByRole("status")).toHaveText("Preparación registrada. El envío sigue pendiente.");
+  await expect(status).toHaveText("Preparación registrada. El envío sigue pendiente.");
   await page.getByText("Documentos, historial y avances", { exact: true }).click();
   await page.getByLabel("Qué harás después (obligatorio)").fill(nextAction);
   await page.getByRole("button", { name: "Guardar siguiente paso" }).click();
-  await expect(page.getByRole("status")).toHaveText("Siguiente paso guardado.");
+  await expect(status).toHaveText("Siguiente paso guardado.");
 
   await page.reload();
   await page.getByRole("button", { name: "Postulaciones", exact: true }).click();
