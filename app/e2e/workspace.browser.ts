@@ -1,0 +1,136 @@
+import { expect, test as base, type Page } from "@playwright/test";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+
+const test = base.extend({
+  baseURL: async ({}, use) => {
+    const dataDir = await mkdtemp(join(tmpdir(), "jobsearch-e2e-"));
+    try {
+      const server = fork(fileURLToPath(new URL("./serve.ts", import.meta.url)), [dataDir], { execPath: "bun", execArgv: [] });
+      const exited = new Promise<number | null>((resolve, reject) => {
+        server.once("exit", resolve);
+        server.once("error", reject);
+      });
+      try {
+        const url = await Promise.race([
+          once(server, "message", { signal: AbortSignal.timeout(10_000) }).then(([url]) => String(url)),
+          exited.then(code => { throw new Error(`El servidor E2E terminó antes de arrancar (${code}).`); }),
+        ]);
+        const health = await fetch(new URL("api/health", url), {
+          headers: { connection: "close" }, signal: AbortSignal.timeout(5_000),
+        });
+        expect(health.status).toBe(200);
+        expect(await health.json()).toMatchObject({ status: "ready" });
+        await use(url);
+      } finally {
+        if (server.connected) server.disconnect();
+        const stopped = await Promise.race([exited.then(() => true), setTimeout(5_000, false, { ref: false })]);
+        if (!stopped) server.kill();
+        expect(await exited, `Cierre del servidor E2E (PID ${server.pid})`).toBe(0);
+      }
+    } finally {
+      await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+  },
+});
+
+async function saveVacancy(page: Page, title: string, posting: string) {
+  await page.getByRole("button", { name: "Guardar vacante", exact: true }).click();
+  const capture = page.getByRole("form", { name: "Guardar una vacante" });
+  await capture.getByLabel("Cargo (obligatorio)").fill(title);
+  await capture.getByLabel("Texto completo de la vacante (obligatorio)").fill(posting);
+  await capture.getByRole("button", { name: "Guardar vacante" }).click();
+  await expect(page.locator("#status")).toHaveText("Vacante guardada con su texto original.");
+}
+
+test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante", async ({ page }) => {
+  const title = "Práctica backend de prueba";
+  const quote = "Se requiere Python.";
+  const wording = "Implementé una API en Python en un proyecto académico.";
+  const status = page.locator("#status");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mi perfil", exact: true }).click();
+  await page.getByText("Añadir una afirmación y su evidencia", { exact: true }).click();
+  const profile = page.getByRole("form", { name: "Añadir afirmación con evidencia" });
+  await profile.getByLabel("Redacción en español", { exact: true }).fill(wording);
+  await profile.getByLabel("Contexto", { exact: true }).selectOption({ label: "Académico" });
+  await profile.getByLabel("Tu contribución concreta (obligatorio)").fill("Implementé los endpoints de la API.");
+  await profile.getByLabel("Documento o fuente (obligatorio)").fill("Proyecto ficticio");
+  await profile.getByLabel("Párrafo, archivo, commit o respuesta fechada (obligatorio)").fill("Informe, página 2");
+  await profile.getByLabel("Extracto mínimo de evidencia (obligatorio)").fill(wording);
+  await profile.getByLabel("Autorizo conservar este extracto en el almacenamiento privado local.").check();
+  await profile.getByLabel("Confirmo mi contribución y apruebo esta redacción en español.").check();
+  await profile.getByRole("button", { name: "Guardar nueva versión del perfil" }).click();
+  await expect(status).toContainText("Nueva versión guardada");
+
+  await page.getByRole("button", { name: "Vacantes", exact: true }).click();
+  await saveVacancy(page, title, `${quote} Se aceptan proyectos académicos.`);
+  // El panel de habilidades tiene su propio aviso y puede coexistir con el general.
+  await page.getByText("Ver habilidades y frases de respaldo", { exact: true }).click();
+  await page.getByText("Preparar comparación requisito por requisito", { exact: true }).click();
+  await page.getByRole("button", { name: "Añadir requisito", exact: true }).click();
+  const requirement = page.getByRole("group", { name: "Requisito de la publicación" });
+  const requirementText = requirement.getByLabel("Texto exacto del requisito (obligatorio)");
+  const locator = requirement.getByLabel("Párrafo o ubicación en la publicación (obligatorio)");
+  await requirementText.fill("Se requiere Python y COBOL.");
+  await locator.fill("Primera frase");
+  await requirement.getByLabel("Resultado propuesto de la comparación").selectOption({ label: "Sustentado" });
+  await requirement.getByLabel("Afirmación del perfil que lo sustenta").selectOption({ label: wording });
+  await requirement.getByLabel("Justificación y alcance de la evidencia (obligatorio)").fill("El proyecto sustenta la habilidad solicitada.");
+  const reviewList = page.getByRole("button", { name: "Revisar lista antes de evaluar" });
+  const reviewHeading = page.getByRole("heading", { name: "Revisa esta lista guardada" });
+  const evaluate = page.getByRole("button", { name: "Evaluar esta lista" });
+  await reviewList.click();
+  await expect(status).toContainText("no aparece en la publicación");
+  await expect(evaluate).toHaveCount(0);
+
+  await requirementText.fill(quote);
+  await reviewList.click();
+  await expect(reviewHeading).toBeFocused();
+  await locator.fill("Párrafo de requisitos");
+  await expect(evaluate).toHaveCount(0);
+  await reviewList.click();
+  await expect(reviewHeading).toBeVisible();
+  await page.getByLabel("Revisé los requisitos, su interpretación y la evidencia de esta lista.").check();
+  await page.getByLabel("Revisé toda la publicación y esta lista incluye las condiciones obligatorias relevantes.").check();
+  await page.getByLabel("El cargo corresponde a mis objetivos confirmados.").check();
+  await evaluate.click();
+  await expect(status).toHaveText("Evaluación guardada con la lista y las versiones que revisaste.");
+  const recommended = page.getByRole("heading", { name: "Recomendada según los requisitos revisados" });
+  await expect(recommended).toBeVisible();
+  await expect(page.getByText("Requisitos obligatorios sustentados: 1/1. Requisitos evaluados: 1/1.")).toBeVisible();
+
+  await page.reload();
+  await page.getByRole("button", { name: new RegExp(`${title}.*Recomendada según los requisitos revisados`) }).click();
+  await expect(recommended).toBeVisible();
+  await expect(page.getByText("Ubicación en la publicación: Párrafo de requisitos. Evidencia: Proyecto ficticio: Informe, página 2.")).toBeVisible();
+});
+
+test("el siguiente paso y el historial sobreviven una recarga sin registrar un envío", async ({ page }) => {
+  const title = "Analista de datos de prueba";
+  const nextAction = "Revisar si solicitan carta de presentación";
+  const status = page.locator("#status");
+  await page.goto("/");
+  await saveVacancy(page, title, "Se requiere SQL.");
+  await page.getByRole("button", { name: "Preparar postulación" }).click();
+  await expect(page.getByRole("heading", { name: "Postulaciones", exact: true })).toBeVisible();
+  await expect(status).toHaveText("Preparación registrada. El envío sigue pendiente.");
+  await page.getByText("Documentos, historial y avances", { exact: true }).click();
+  await page.getByLabel("Qué harás después (obligatorio)").fill(nextAction);
+  await page.getByRole("button", { name: "Guardar siguiente paso" }).click();
+  await expect(status).toHaveText("Siguiente paso guardado.");
+
+  await page.reload();
+  await page.getByRole("button", { name: "Postulaciones", exact: true }).click();
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect(page.getByText("En preparación", { exact: true })).toBeVisible();
+  await expect(page.getByText(`Siguiente paso: ${nextAction}. Fecha: Sin definir`, { exact: true })).toBeVisible();
+  await page.getByText("Documentos, historial y avances", { exact: true }).click();
+  await page.getByText("Historial", { exact: true }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: `Siguiente paso: ${nextAction}` })).toHaveCount(1);
+});

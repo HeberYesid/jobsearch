@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/server";
+import type { Application, ApplicationEvent } from "../src/domain/applications";
 
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); });
@@ -137,6 +138,42 @@ test("la evaluación usa solo la lista guardada para ese perfil y esa publicaci�
   const freshInventory = await create("requirement-inventories", { ...context, profile_version: newProfile.id, requirements: [requirement] });
   await create("jobs", { ...posting, text: `${posting.text} Se amplió el plazo.` });
   expect((await post("evaluations", { ...evaluation, profile_version: newProfile.id, requirement_inventory_id: freshInventory.id })).status).toBe(409);
+});
+
+test("reintentar una actualización tras reiniciar conserva una sola entrada y rechaza reutilizar la clave con otro contenido", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-http-retry-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  let app = startServer({ dataDir: dir, port: 0 });
+  cleanup.push(() => app.close());
+  const post = (path: string, body: unknown, key: string = crypto.randomUUID()) => fetch(new URL(path, app.url), {
+    method: "POST", headers: { "content-type": "application/json", "idempotency-key": key }, body: JSON.stringify(body),
+  });
+  const vacancy = await post("api/jobs", { title: "Vacante ficticia", text: "Se requiere SQL.", language: "es" });
+  expect(vacancy.status).toBe(201);
+  const job = await vacancy.json() as { id: string };
+  const preparation = await post("api/applications", { vacancy_id: job.id });
+  expect(preparation.status).toBe(201);
+  const application = await preparation.json() as Application;
+  const detailPath = `api/applications/${application.id}`;
+  const key = crypto.randomUUID();
+  const action = { type: "next_action", key: "candidate-next-action", notes: "Revisar los entregables" };
+  const initial = await post(`${detailPath}/events`, action, key);
+  expect(initial.status).toBe(201);
+  const saved = await initial.json() as ApplicationEvent;
+
+  await app.close();
+  app = startServer({ dataDir: dir, port: 0 });
+  const retry = await post(`${detailPath}/events`, action, key);
+  expect(retry.status).toBe(201);
+  expect(await retry.json()).toEqual(saved);
+  const conflict = await post(`${detailPath}/events`, { ...action, key: "another-next-action", notes: "Otro contenido" }, key);
+  expect(conflict.status).toBe(409);
+  expect(await conflict.json()).toMatchObject({ error: { code: "IDEMPOTENCY_CONFLICT", retryable: false } });
+  const detail = await fetch(new URL(detailPath, app.url));
+  expect(detail.status).toBe(200);
+  const { application: current, timeline } = await detail.json() as { application: Application; timeline: ApplicationEvent[] };
+  expect(current).toMatchObject({ stage: "preparing", next_action: "Revisar los entregables" });
+  expect(timeline.filter(event => event.type === "next_action")).toEqual([saved]);
 });
 
 test("concurrent retries share one search run and backup waits until acquisition is idle", async () => {

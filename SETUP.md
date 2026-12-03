@@ -21,8 +21,13 @@ debe incluir `"status": "ready"`. Deja la terminal abierta y cierra con `Ctrl+C`
 
 - **Desde el código fuente:** ejecuta `bun run dev` desde `app/` después de
   instalar las dependencias. No necesitas compilar.
-- **Comprobaciones opcionales:** desde `app/`, ejecuta `bun run test` y
-  `bun run typecheck`. No hacen falta para iniciar la app.
+- **Pruebas unitarias y de integración:** desde `app/`, ejecuta `bun run test`.
+  Usa `bun run typecheck` para verificar los tipos, incluidos los de E2E.
+- **Pruebas E2E:** con Node.js 20 o superior, ejecuta desde `app/`
+  `bun run playwright install --only-shell chromium`
+  y luego `bun run test:e2e`. Cada caso inicia un servidor local en un puerto
+  libre con una base temporal y datos ficticios. Si falla, la traza se guarda en
+  `app/.scratch/playwright/`. CI ejecuta las tres capas de pruebas.
 - **Puerto:** fija `$env:JOBSEARCH_PORT = '3211'` en PowerShell antes de arrancar
   para solicitar otro puerto. Si usas la CLI, configura en su terminal el
   puerto efectivo que imprimió el servidor.
