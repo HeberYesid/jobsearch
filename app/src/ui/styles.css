@@ -199,7 +199,7 @@ legend { font-weight: 600; padding-inline: 6px; }
 .job-availability { margin-block: -.5rem 0; color: var(--muted); font-size: .8125rem; }
 .job-availability + .detail-actions { margin-block-start: .75rem; }
 .detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block: 20px; }
-.detail-actions a { font-size: .85rem; }
+.detail-actions a { display: inline-flex; align-items: center; min-block-size: 44px; font-size: .85rem; }
 #job-detail .back-to-list { display: none; margin-block-end: 1rem; }
 .job-publication-text { white-space: pre-wrap; overflow-wrap: anywhere; max-inline-size: 66ch; color: var(--secondary); line-height: 1.7; }
 .job-publication-text h4 { margin-block: 1rem .25rem; color: var(--text); }

@@ -39,10 +39,11 @@ const test = base.extend({
   },
 });
 
-async function saveVacancy(page: Page, title: string, posting: string) {
+async function saveVacancy(page: Page, title: string, posting: string, source?: string) {
   await page.getByRole("button", { name: "Guardar vacante", exact: true }).click();
   const capture = page.getByRole("form", { name: "Guardar una vacante" });
   await capture.getByLabel("Cargo (obligatorio)").fill(title);
+  if (source) await capture.getByLabel("Enlace de origen").fill(source);
   await capture.getByLabel("Texto completo de la vacante (obligatorio)").fill(posting);
   await capture.getByRole("button", { name: "Guardar vacante" }).click();
   await expect(page.locator("#status")).toHaveText("Vacante guardada con su texto original.");
@@ -141,10 +142,13 @@ test("en móvil, filtrar y volver al listado mantiene el contexto y el foco", as
   const title = "Desarrollador de integraciones de prueba";
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await saveVacancy(page, title, "Se requiere experiencia con Python y SQL.");
+  await saveVacancy(page, title, "Se requiere experiencia con Python y SQL.", "https://example.com/vacante");
 
   const row = page.getByRole("button", { name: new RegExp(title) });
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeFocused();
+  const original = page.getByRole("link", { name: "Publicación original" });
+  await expect(original).toBeVisible();
+  expect((await original.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
   await expect(row).toBeHidden();
   await page.getByRole("button", { name: "Volver a las vacantes" }).press("Enter");
   await expect(row).toBeFocused();
