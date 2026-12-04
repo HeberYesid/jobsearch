@@ -39,10 +39,11 @@ const test = base.extend({
   },
 });
 
-async function saveVacancy(page: Page, title: string, posting: string) {
+async function saveVacancy(page: Page, title: string, posting: string, source?: string) {
   await page.getByRole("button", { name: "Guardar vacante", exact: true }).click();
   const capture = page.getByRole("form", { name: "Guardar una vacante" });
   await capture.getByLabel("Cargo (obligatorio)").fill(title);
+  if (source) await capture.getByLabel("Enlace de origen").fill(source);
   await capture.getByLabel("Texto completo de la vacante (obligatorio)").fill(posting);
   await capture.getByRole("button", { name: "Guardar vacante" }).click();
   await expect(page.locator("#status")).toHaveText("Vacante guardada con su texto original.");
@@ -120,8 +121,10 @@ test("el siguiente paso y el historial sobreviven una recarga sin registrar un e
   await page.getByRole("button", { name: "Preparar postulación" }).click();
   await expect(page.getByRole("heading", { name: "Postulaciones", exact: true })).toBeVisible();
   await expect(status).toHaveText("Preparación registrada. El envío sigue pendiente.");
-  await page.getByText("Documentos, historial y avances", { exact: true }).click();
-  await page.getByLabel("Qué harás después (obligatorio)").fill(nextAction);
+  await page.getByRole("button", { name: "Definir siguiente paso" }).click();
+  const nextNotes = page.getByLabel("Qué harás después (obligatorio)");
+  await expect(nextNotes).toBeFocused();
+  await nextNotes.fill(nextAction);
   await page.getByRole("button", { name: "Guardar siguiente paso" }).click();
   await expect(status).toHaveText("Siguiente paso guardado.");
 
@@ -129,8 +132,97 @@ test("el siguiente paso y el historial sobreviven una recarga sin registrar un e
   await page.getByRole("button", { name: "Postulaciones", exact: true }).click();
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(page.getByText("En preparación", { exact: true })).toBeVisible();
-  await expect(page.getByText(`Siguiente paso: ${nextAction}. Fecha: Sin definir`, { exact: true })).toBeVisible();
+  await expect(page.getByText(nextAction, { exact: true })).toBeVisible();
   await page.getByText("Documentos, historial y avances", { exact: true }).click();
   await page.getByText("Historial", { exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: `Siguiente paso: ${nextAction}` })).toHaveCount(1);
+});
+
+test("en móvil, filtrar y volver al listado mantiene el contexto y el foco", async ({ page }) => {
+  const title = "Desarrollador de integraciones de prueba";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await saveVacancy(page, title, "Se requiere experiencia con Python y SQL.", "https://example.com/vacante");
+
+  const row = page.getByRole("button", { name: new RegExp(title) });
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeFocused();
+  const original = page.getByRole("link", { name: "Publicación original" });
+  await expect(original).toBeVisible();
+  expect((await original.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await expect(row).toBeHidden();
+  await page.getByRole("button", { name: "Volver a las vacantes" }).press("Enter");
+  await expect(row).toBeFocused();
+
+  const recency = page.getByLabel("Vista de vacantes");
+  const windowSize = page.getByLabel("Ventana de tiempo");
+  await page.getByText("Filtros de vacantes: Todas", { exact: true }).click();
+  await expect(windowSize).toBeHidden();
+  await recency.selectOption("detected");
+  await expect(windowSize).toBeEnabled();
+  await windowSize.selectOption("6");
+  await page.getByRole("button", { name: "Aplicar filtro" }).click();
+  await expect(page.getByRole("heading", { name: "Vacantes en 6 horas 1" })).toBeFocused();
+  await expect(row).toBeVisible();
+  await page.getByText("Filtros de vacantes: Detectadas · 6 h", { exact: true }).click();
+  await expect(windowSize).toHaveValue("6");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await expect(page.getByRole("button", { name: "Mi perfil" })).toBeHidden();
+  await page.getByText("Más", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Mi perfil" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Mi perfil", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Mi perfil" })).toBeHidden();
+});
+
+test("guardar criterios de búsqueda muestra el nombre antes de hacer la solicitud", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  const location = page.getByLabel("Ubicación (por ejemplo Remote)");
+  const linkedIn = page.getByRole("checkbox", { name: "LinkedIn Requiere permiso" });
+  await expect(location).toBeHidden();
+  await linkedIn.check();
+  await expect(location).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Autorizo la consulta experimental/ })).not.toBeChecked();
+  await linkedIn.uncheck();
+  const name = page.getByLabel("Nombre de los criterios");
+  const save = page.getByRole("button", { name: "Guardar criterios", exact: true });
+  await expect(name).toBeHidden();
+  await save.click();
+  await expect(name).toBeFocused();
+  await expect(page.locator("#status")).toBeEmpty();
+  await save.click();
+  await expect(name).toBeFocused();
+  await expect(page.getByText("Escribe un nombre para guardar estos criterios.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(save).toBeFocused();
+  await expect(name).toBeHidden();
+  await save.click();
+  await name.fill("Backend para revisar");
+  await name.press("Enter");
+  await expect(page.getByRole("button", { name: "Buscar con criterios: Backend para revisar" })).toBeVisible();
+  await expect(page.locator("#status")).toContainText("Criterios guardados");
+});
+
+test("Mercado avisa de la muestra limitada en meses con y sin ofertas", async ({ page, request }) => {
+  const posted = "2025-08-05T14:00:00Z";
+  const vacancy = await request.post("/api/jobs", {
+    headers: { "idempotency-key": "vacante-mercado" },
+    data: { title: "Desarrollador backend junior", location: "Remoto, Colombia", text: "Se requiere Python.", language: "es", posted_at: posted },
+  });
+  expect(vacancy.ok()).toBe(true);
+  const refresh = await request.post("/api/market/refresh", {
+    headers: { "idempotency-key": "actualizar-mercado" }, data: { opt_in: false },
+  });
+  expect(refresh.ok()).toBe(true);
+  expect(await refresh.json()).toMatchObject({ status: "scarce" });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mercado", exact: true }).click();
+  const notice = page.getByRole("status").filter({ hasText: /Última actualización.*muestra limitada/ });
+  await expect(page.getByText("Sin datos: 0 ofertas", { exact: true })).toBeVisible();
+  await expect(notice).toBeVisible();
+
+  await page.getByText("Cambiar búsqueda, mes o perfil", { exact: true }).click();
+  await page.getByLabel("Mes", { exact: true }).selectOption(posted.slice(0, 7));
+  await expect(page.getByText("Muestra: 1 oferta", { exact: true })).toBeVisible();
+  await expect(notice).toBeVisible();
 });

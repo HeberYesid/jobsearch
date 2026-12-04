@@ -14,8 +14,7 @@ export function initializeTheme() {
     choice.value = theme;
     meta.content = theme === "system" ? "light dark" : theme;
     const dark = theme === "dark" || (theme === "system" && system.matches);
-    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = dark ? "#141922" : "#f5f6f8";
-    choice.options[0]!.textContent = `Automático (${system.matches ? "oscuro" : "claro"})`;
+    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = dark ? "#131c1a" : "#f4f6f3";
   };
   choice.addEventListener("change", () => {
     const theme = parseTheme(choice.value);

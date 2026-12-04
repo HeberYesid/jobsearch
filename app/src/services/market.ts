@@ -12,8 +12,8 @@ type MarketJob = {
   dateBasis: "published" | "first_seen";
 };
 type SourcedMention = SkillMention & Pick<MarketJobText, "source" | "language">;
-type Ranked = MarketSkill & { rank: number; count: number };
-type MarketRow = MarketSkill & { rank: number | null; count: number; percent: number; previous_rank: number | null; in_profile: boolean };
+type Ranked = MarketSkill & { rank: number; demand_rank: number; count: number };
+type MarketRow = MarketSkill & { rank: number | null; demand_rank: number | null; count: number; percent: number; previous_rank: number | null; previous_demand_rank: number | null; in_profile: boolean };
 type MonthData = { jobs: MarketJob[]; mentions: Map<string, { job: MarketJobText; mention: SourcedMention }[]>; ranked: Ranked[] };
 const emptyMonth: MonthData = { jobs: [], mentions: new Map(), ranked: [] };
 
@@ -116,8 +116,14 @@ function monthData(db: Store, jobs: MarketJob[], category: MarketCategory): Mont
       mentions.get(mention.skill)!.push({ job, mention });
     }
   }
-  const ranked = [...mentions.entries()].sort(([aSkill, a], [bSkill, b]) => b.length - a.length || aSkill.localeCompare(bSkill))
-    .map(([skill, jobs], index) => ({ skill, label: jobs[0]!.mention.label, category, count: jobs.length, rank: index + 1 }));
+  const byFrequency = [...mentions.entries()].sort(([aSkill, a], [bSkill, b]) => b.length - a.length || aSkill.localeCompare(bSkill));
+  let demandRank = 0;
+  const ranked = byFrequency.map(([skill, jobs], index) => {
+    const rank = index + 1;
+    // El orden del top se mantiene estable; el puesto por demanda es compartido en empates.
+    if (jobs.length !== byFrequency[index - 1]?.[1].length) demandRank = rank;
+    return { skill, label: jobs[0]!.mention.label, category, count: jobs.length, rank, demand_rank: demandRank };
+  });
   return { jobs, mentions, ranked };
 }
 
@@ -182,8 +188,8 @@ export function marketReport(db: Store, value: unknown = {}) {
   function row(skill: MarketSkill): MarketRow {
     const current = selectedBySkill.get(skill.skill), last = previousBySkill.get(skill.skill);
     const count = current?.count ?? 0;
-    return { skill: skill.skill, label: skill.label, category: skill.category, rank: current?.rank ?? null, count,
-      percent: percent(count, total), previous_rank: last?.rank ?? null, in_profile: profile.keys.has(skill.skill) };
+    return { skill: skill.skill, label: skill.label, category: skill.category, rank: current?.rank ?? null, demand_rank: current?.demand_rank ?? null, count,
+      percent: percent(count, total), previous_rank: last?.rank ?? null, previous_demand_rank: last?.demand_rank ?? null, in_profile: profile.keys.has(skill.skill) };
   }
   const visible = (item: MarketRow) => !filters.missing || !item.in_profile;
   const rows = selected.ranked.slice(0, filters.top).map(row).filter(visible);
@@ -208,7 +214,7 @@ export function marketEvidence(db: Store, value: unknown, requestedSkill: string
     if (month === filters.month) selected = data;
     const rank = data.ranked.find(row => row.skill === skill.skill);
     const total = data.jobs.length, count = rank?.count ?? 0;
-    return { month, count, total, percent: total ? percent(count, total) : null, rank: rank?.rank ?? null };
+    return { month, count, total, percent: total ? percent(count, total) : null, rank: rank?.rank ?? null, demand_rank: rank?.demand_rank ?? null };
   });
   const jobs = (selected.mentions.get(skill.skill) ?? []).map(({ job, mention }) => ({ id: job.id, title: job.title, company: job.company,
     phrase: mention.phrase, excerpt: mention.excerpt, field: mention.field, source: mention.source, language: mention.language }));

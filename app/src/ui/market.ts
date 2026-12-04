@@ -43,18 +43,21 @@ function table(caption: string, headings: string[]) {
   return { wrapper: container, body };
 }
 
-function rankChange(row: MarketRow, hasPrevious: boolean) {
-  if (!hasPrevious) return "Sin comparación";
+function rankChange(row: MarketRow) {
   if (row.previous_rank === null) return "Entrada al top";
-  if (row.previous_rank > 10) return `Entrada al top desde el #${row.previous_rank}`;
-  const change = row.previous_rank - (row.rank ?? row.previous_rank);
+  if (row.previous_rank > 10) return "Entrada al top";
+  const previous = row.previous_demand_rank ?? row.previous_rank;
+  const change = previous - (row.demand_rank ?? previous);
   if (change === 0) return "Sin cambio";
   return change > 0 ? `Sube ${change}` : `Baja ${-change}`;
 }
 
 function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => void) {
   const { rows, exits, previous_total, category } = ranking;
-  const current = table(`Top 10 · ${marketCategories[category]}`, ["Habilidad", "Puesto", "Ofertas", "% de ofertas", "Cambio de puesto", "En tu perfil"]);
+  const compare = Boolean(previous_total), showProfile = ranking.profile_available !== false;
+  const profileHeading = showProfile ? ["En tu perfil"] : [];
+  const current = table(`Top 10 · ${marketCategories[category]}`, ["Habilidad", "Puesto", "Ofertas", "% de ofertas", ...(compare ? ["Cambio de puesto"] : []), ...profileHeading]);
+  current.wrapper.classList.add("market-ranking-table");
   const skillCell = (row: MarketRow) => {
     const skill = action(row.label, () => openSkill(row));
     skill.className = "market-skill";
@@ -70,15 +73,17 @@ function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => voi
     const bar = el("span");
     bar.setAttribute("aria-hidden", "true");
     bar.style.setProperty("--share", `${row.percent}%`);
-    share.append(bar);
-    entry.append(skillCell(row), el("td", String(row.rank)), el("td", String(row.count)), share,
-      el("td", rankChange(row, Boolean(previous_total))), el("td", ranking.profile_available === false ? "Sin perfil" : row.in_profile ? "Sí" : "No"));
+    if (ranking.total > 1) share.append(bar);
+    entry.append(skillCell(row), el("td", String(row.demand_rank)), el("td", String(row.count)), share);
+    if (compare) entry.append(el("td", rankChange(row)));
+    if (showProfile) entry.append(el("td", row.in_profile ? "Sí" : "No"));
     current.body.append(entry);
   }
-  const former = table("Habilidades que salieron del top", ["Habilidad", "Puesto anterior", "Puesto actual", "Ofertas", "% de ofertas", "En tu perfil"]);
+  const former = table("Habilidades que salieron del top", ["Habilidad", "Puesto anterior", "Puesto actual", "Ofertas", "% de ofertas", ...profileHeading]);
   for (const row of exits) {
     const entry = el("tr");
-    entry.append(skillCell(row), ...[row.previous_rank ?? "—", row.rank ?? "—", row.count, showPercent(row.percent), ranking.profile_available === false ? "Sin perfil" : row.in_profile ? "Sí" : "No"].map(value => el("td", String(value))));
+    entry.append(skillCell(row), ...[row.previous_demand_rank ?? "—", row.demand_rank ?? "—", row.count, showPercent(row.percent)].map(value => el("td", String(value))));
+    if (showProfile) entry.append(el("td", row.in_profile ? "Sí" : "No"));
     former.body.append(entry);
   }
   return { current: current.wrapper, former: former.wrapper };
@@ -114,6 +119,8 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
   }
   const filterPanel = disclosure("Cambiar búsqueda, mes o perfil", filters);
   filterPanel.className = "market-filter-panel";
+  const rankingControls = el("div", undefined, "market-ranking-controls");
+  rankingControls.append(categories, filterPanel);
   filters.append(filterControl("market-search", "Búsqueda", searchPicker), filterControl("market-month", "Mes", monthPicker), missingField);
   const results = el("div"), rankingStatus = el("p", undefined, "market-message muted");
   rankingStatus.setAttribute("role", "status");
@@ -140,7 +147,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
   const refreshActions = el("div", undefined, "detail-actions");
   refreshActions.append(refresh, refreshOnline);
   toolbar.append(description, refreshActions);
-  panel.append(heading, categories, filterPanel, rankingStatus, results);
+  panel.append(heading, rankingControls, rankingStatus, results);
   page.append(toolbar, runStatus, panel, runDetails, settingsPanel);
   root.replaceChildren(page);
   filters.hidden = true;
@@ -220,9 +227,12 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
       monthPicker.replaceChildren(...months.map(month => option(month, showMonth(month))));
       monthPicker.value = ranking.month;
       const scope = searchPicker.selectedOptions[0]?.textContent ?? "";
-      const sample = `${ranking.total} ${ranking.total === 1 ? "oferta" : "ofertas"} · ${showMonth(ranking.month)} · ${scope}`;
-      rankingStatus.textContent = ranking.total ? sample : `Sin datos: ${sample}.`;
-      if (ranking.partial) rankingStatus.append(" · Cobertura parcial");
+      const sample = `${ranking.total} ${ranking.total === 1 ? "oferta" : "ofertas"}`;
+      rankingStatus.replaceChildren(el("strong", ranking.total ? `Muestra: ${sample}` : `Sin datos: ${sample}`));
+      if (ranking.partial) {
+        rankingStatus.append(el("span", "Cobertura parcial: los porcentajes describen solo esta muestra.", "market-coverage"));
+      }
+      rankingStatus.append(el("span", `${showMonth(ranking.month)} · ${scope}`, "market-scope"));
       if (ranking.profile_available === false) {
         missing.disabled = true;
         missingField.querySelector("label")!.textContent = "No figura en mi perfil (requiere un perfil aprobado)";
@@ -231,6 +241,8 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
         missingField.querySelector("label")!.textContent = "No figura en mi perfil";
       }
       if (!ranking.total) return;
+      const limitations = [ranking.previous_total ? "" : "Sin datos del mes anterior", ranking.profile_available === false ? "Sin perfil aprobado" : ""].filter(Boolean);
+      if (limitations.length) rankingStatus.querySelector(".market-scope")!.append(` · ${limitations.join(" · ")}`);
       const evidenceFilters = { ...selected };
       const tables = rankingTable(ranking, row => openEvidence(page, api, evidenceFilters, ranking.month, row, heading, openJob));
       if (ranking.rows.length) {
@@ -241,6 +253,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
       if (ranking.previous_total && ranking.exits.length) results.append(tables.former);
       const comparison = ranking.previous_total ? `${ranking.previous_total} ofertas en la muestra del mes anterior.` : "Sin muestra del mes anterior para comparar.";
       const notes = [comparison, "Cada oferta cuenta una vez por habilidad. Una mención no implica que sea obligatoria."];
+      if (ranking.rows.some((row, index, rows) => row.count === rows[index - 1]?.count)) notes.push("Las habilidades con el mismo número de ofertas comparten puesto.");
       if (ranking.partial) notes.push("La carga inicial y el mes en curso tienen cobertura parcial.");
       if (ranking.coverage?.first_seen) notes.push(`Ofertas fechadas por primer hallazgo: ${ranking.coverage.first_seen}.`);
       results.append(disclosure("Cómo leer esta muestra", el("p", notes.join(" "), "muted")));
@@ -274,7 +287,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
 }
 
 const runStates: Record<MarketRun["status"], string> = {
-  running: "en curso", success: "completada", partial: "parcial", scarce: "con una muestra limitada", failed: "fallida", interrupted: "interrumpida",
+  running: "en curso", success: "completada", partial: "parcial", scarce: "completada con una muestra limitada", failed: "fallida", interrupted: "interrumpida",
 };
 const sourceStatus: Record<string, string> = {
   success: "consultada", success_empty: "sin resultados", failed: "falló", deferred_quota: "aplazada por límite de consultas",
@@ -316,7 +329,7 @@ function openEvidence(page: HTMLElement, api: MarketApi, filters: MarketFilters,
       for (const item of record.history.toSorted((a, b) => b.month.localeCompare(a.month))) {
         const row = el("tr"), month = el("th", showMonth(item.month));
         month.scope = "row";
-        row.append(month, ...[item.count, item.total, item.total ? showPercent(item.percent) : "—", item.rank ?? "—"].map(value => el("td", String(value))));
+        row.append(month, ...[item.count, item.total, item.total ? showPercent(item.percent) : "—", item.demand_rank ?? "—"].map(value => el("td", String(value))));
         history.body.append(row);
       }
       content.append(record.history.length ? history.wrapper : el("p", "No hay historial mensual para esta habilidad."));
