@@ -163,3 +163,18 @@ test("en móvil, filtrar y volver al listado mantiene el contexto y el foco", as
   await expect(windowSize).toHaveValue("6");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
+
+test("guardar criterios de búsqueda muestra el nombre antes de hacer la solicitud", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  const name = page.getByLabel("Nombre de los criterios");
+  const save = page.getByRole("button", { name: "Guardar criterios", exact: true });
+  await expect(name).toBeHidden();
+  await save.click();
+  await expect(name).toBeFocused();
+  await expect(page.locator("#status")).toBeEmpty();
+  await name.fill("Backend para revisar");
+  await name.press("Enter");
+  await expect(page.getByRole("button", { name: "Buscar con criterios: Backend para revisar" })).toBeVisible();
+  await expect(page.locator("#status")).toContainText("Criterios guardados");
+});

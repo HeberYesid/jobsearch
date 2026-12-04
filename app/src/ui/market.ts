@@ -71,7 +71,7 @@ function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => voi
     const bar = el("span");
     bar.setAttribute("aria-hidden", "true");
     bar.style.setProperty("--share", `${row.percent}%`);
-    share.append(bar);
+    if (ranking.total > 1) share.append(bar);
     entry.append(skillCell(row), el("td", String(row.rank)), el("td", String(row.count)), share);
     if (compare) entry.append(el("td", rankChange(row)));
     if (showProfile) entry.append(el("td", row.in_profile ? "Sí" : "No"));
@@ -223,9 +223,10 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
       monthPicker.replaceChildren(...months.map(month => option(month, showMonth(month))));
       monthPicker.value = ranking.month;
       const scope = searchPicker.selectedOptions[0]?.textContent ?? "";
-      const sample = `${ranking.total} ${ranking.total === 1 ? "oferta" : "ofertas"} · ${showMonth(ranking.month)} · ${scope}`;
-      rankingStatus.textContent = ranking.total ? sample : `Sin datos: ${sample}.`;
-      if (ranking.partial) rankingStatus.append(" · Cobertura parcial");
+      const sample = `${ranking.total} ${ranking.total === 1 ? "oferta" : "ofertas"}`;
+      rankingStatus.replaceChildren(el("strong", ranking.total ? `Muestra: ${sample}` : `Sin datos: ${sample}`));
+      if (ranking.partial) rankingStatus.append(el("span", "Cobertura parcial", "market-coverage"));
+      rankingStatus.append(el("span", `${showMonth(ranking.month)} · ${scope}`, "market-scope"));
       if (ranking.profile_available === false) {
         missing.disabled = true;
         missingField.querySelector("label")!.textContent = "No figura en mi perfil (requiere un perfil aprobado)";
@@ -234,11 +235,14 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
         missingField.querySelector("label")!.textContent = "No figura en mi perfil";
       }
       if (!ranking.total) return;
-      if (!ranking.previous_total) rankingStatus.append(" · Sin datos del mes anterior");
-      if (ranking.profile_available === false) rankingStatus.append(" · Sin perfil aprobado");
+      const limitations = [ranking.previous_total ? "" : "Sin datos del mes anterior", ranking.profile_available === false ? "Sin perfil aprobado" : ""].filter(Boolean);
+      if (limitations.length) rankingStatus.append(el("span", limitations.join(" · "), "market-limitations"));
       const evidenceFilters = { ...selected };
       const tables = rankingTable(ranking, row => openEvidence(page, api, evidenceFilters, ranking.month, row, heading, openJob));
       if (ranking.rows.length) {
+        if (ranking.rows.some((row, index, rows) => row.count === rows[index - 1]?.count)) {
+          results.append(el("p", "A igual número de ofertas, el puesto no indica mayor demanda.", "market-tie"));
+        }
         results.append(tables.current);
         if (selected.missing && ranking.profile_available) results.append(el("p", "El filtro conserva el puesto y el porcentaje del ranking completo.", "muted"));
       }

@@ -732,13 +732,12 @@ async function search() {
     const run = await api<SearchRun>("search-runs", { ...searchCriteria(data), opt_in: data.has("opt_in") });
     renderRun(output, run); status.textContent = "Consulta terminada. Revisa el resultado de cada fuente.";
   });
-  field(f, "keywords", "Términos de backend, separados por comas", "text", true, "backend");
+  field(f, "keywords", "Términos de búsqueda, separados por comas", "text", true, "backend");
   field(f, "location", "Ubicación para LinkedIn/Indeed (por ejemplo Remote)", "text", false, "Remote");
   field(f, "jobage", "Antigüedad máxima en días (LinkedIn e Indeed)");
   field(f, "jobage_minutes", "Antigüedad máxima en minutos (solo LinkedIn; excluye días)");
   select(f, "remote", "Modalidad (para LinkedIn e Indeed)", [["", "Todas"], ["remote", "Remoto"], ["hybrid", "Híbrido"], ["onsite", "Presencial"]]);
   field(f, "page", "Página (LinkedIn e Indeed)", "text", true, "1"); field(f, "limit", "Máximo de resultados por página (LinkedIn e Indeed)", "text", true, "20");
-  field(f, "preset_name", "Nombre para guardar estos criterios (opcional)");
   for (const source of sourceStatus.admitted) {
     const cb = checkbox(f, "source", source.name ?? source.id); cb.value = source.id; cb.checked = source.schedulable !== false;
     if (source.state === "blocked" || source.user_action_required) cb.checked = false;
@@ -747,13 +746,31 @@ async function search() {
   checkbox(f, "opt_in", "Confirmo el uso experimental de fuentes condicionales en páginas públicas, de bajo volumen y sin cuenta, cookies ni envío de postulaciones.");
   organizeSearchForm(f);
   root.append(f, output, watched, await scheduleView());
-  const save = button("Guardar estos criterios", async () => {
-    const data = new FormData(f), name = String(data.get("preset_name") ?? "").trim();
-    if (!name) throw new Error("Abre «Opciones avanzadas» y escribe un nombre para estos criterios.");
+  const save = button("Guardar criterios", async () => {
+    if (saveFields.hidden || !presetName.value.trim()) {
+      saveFields.hidden = false;
+      save.setAttribute("aria-expanded", "true");
+      presetName.focus();
+      return;
+    }
+    const data = new FormData(f), name = presetName.value.trim();
     await api("search-presets", { name, ...searchCriteria(data) });
     await search(); status.textContent = "Criterios guardados sin cambiar tu perfil. Los permisos se confirman para cada búsqueda.";
   });
-  f.insertBefore(save, f.lastElementChild);
+  const saveFields = el("div", undefined, "search-save"), actions = el("div", undefined, "search-actions");
+  saveFields.hidden = true;
+  saveFields.id = "save-search-fields";
+  const presetName = field(saveFields, "preset_name", "Nombre de los criterios");
+  presetName.addEventListener("keydown", event => {
+    if (event instanceof KeyboardEvent && event.key === "Enter" && !event.isComposing) {
+      event.preventDefault();
+      save.click();
+    }
+  });
+  save.setAttribute("aria-controls", saveFields.id);
+  save.setAttribute("aria-expanded", "false");
+  actions.append(f.lastElementChild!, save);
+  f.append(saveFields, actions);
   const presets = await api<{ id: string; name: string }[]>("search-presets");
   if (presets.length) {
     const group = el("section");
