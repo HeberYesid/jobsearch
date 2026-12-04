@@ -241,7 +241,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
       const evidenceFilters = { ...selected };
       const tables = rankingTable(ranking, row => openEvidence(page, api, evidenceFilters, ranking.month, row, heading, openJob));
       if (ranking.rows.length) {
-        if (ranking.partial) results.append(el("p", "Los porcentajes describen esta muestra; su cobertura no permite generalizarlos a todo el mercado.", "market-sample-note"));
+        if (ranking.partial) results.append(el("p", "Los porcentajes corresponden solo a las ofertas de esta muestra.", "market-sample-note"));
         if (ranking.rows.some((row, index, rows) => row.count === rows[index - 1]?.count)) {
           results.append(el("p", "Las habilidades con el mismo número de ofertas comparten puesto.", "market-tie"));
         }
@@ -285,7 +285,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
 }
 
 const runStates: Record<MarketRun["status"], string> = {
-  running: "en curso", success: "completada", partial: "parcial", scarce: "con una muestra limitada", failed: "fallida", interrupted: "interrumpida",
+  running: "en curso", success: "completada", partial: "parcial", scarce: "completada", failed: "fallida", interrupted: "interrumpida",
 };
 const sourceStatus: Record<string, string> = {
   success: "consultada", success_empty: "sin resultados", failed: "falló", deferred_quota: "aplazada por límite de consultas",

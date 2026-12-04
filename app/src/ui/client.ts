@@ -23,6 +23,11 @@ const root = document.querySelector<HTMLElement>("#content")!;
 const status = document.querySelector<HTMLElement>("#status")!;
 const title = document.querySelector<HTMLElement>("#page-title")!;
 const pageActions = document.querySelector<HTMLElement>("#page-actions")!;
+const mobileNavigation = matchMedia("(max-width: 480px)");
+const moreNavigation = document.querySelector<HTMLDetailsElement>(".nav-more")!;
+const syncNavigation = () => { moreNavigation.open = !mobileNavigation.matches; };
+mobileNavigation.addEventListener("change", syncNavigation);
+syncNavigation();
 const navPaths: Record<string, string> = {
   jobs: "M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5",
   search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
@@ -68,7 +73,7 @@ function button(text: string, action: () => unknown) {
 function organizeSearchForm(f: HTMLFormElement) {
   const portalControls = el("div", undefined, "search-portal-fields"), advanced = el("div"), sources = el("fieldset"), preferences = el("fieldset");
   sources.append(el("legend", "Fuentes de búsqueda"));
-  preferences.append(el("legend", "Permisos de consulta"));
+  preferences.append(el("legend", "Detalle de los resultados"));
   for (const node of Array.from(f.querySelectorAll<HTMLElement>(":scope > .field"))) {
     const name = node.querySelector<HTMLInputElement | HTMLSelectElement>("input, select")?.name;
     if (name === "location" || name === "remote") portalControls.append(node);
@@ -76,7 +81,9 @@ function organizeSearchForm(f: HTMLFormElement) {
   }
   for (const node of Array.from(f.querySelectorAll<HTMLElement>(":scope > .check"))) {
     const name = node.querySelector<HTMLInputElement>("input")?.name;
-    (name === "source" ? sources : preferences).append(node);
+    if (name === "source") sources.append(node);
+    else if (name === "opt_in") portalControls.append(node);
+    else preferences.append(node);
   }
   const portalOptions = disclosure("Opciones para LinkedIn e Indeed", portalControls);
   const portalSources = [...sources.querySelectorAll<HTMLInputElement>('input[value="linkedin"], input[value="indeed"]')];
@@ -283,7 +290,17 @@ async function jobDetail(jobId: string) {
   if (job.url) actions.append(anchor(job.url, "Publicación original"));
   if (job.apply_url && job.apply_url !== job.url) actions.append(anchor(job.apply_url, "Abrir formulario de postulación"));
   const reading = el("section", undefined, "job-publication");
-  const publication = el("div", job.text, "job-publication-text"); publication.lang = job.language;
+  const publication = el("div", undefined, "job-publication-text");
+  publication.lang = job.language;
+  const headings = /^(sobre (el equipo|el puesto|la empresa|nosotros)|tu trabajo|lo que buscamos|responsabilidades|requisitos|qué ofrecemos|about (the team|the role|us)|responsibilities|requirements|qualifications|what you['’]ll do|what we offer)\s*:?$/i;
+  for (const paragraph of job.text.split(/(?:\r?\n[\t ]*){2,}/)) {
+    const lines = paragraph.split(/\r?\n/);
+    const first = lines[0]?.trim() ?? "";
+    if (headings.test(first)) {
+      publication.append(el("h4", lines.shift()));
+      if (lines.length) publication.append(el("p", lines.join("\n")));
+    } else if (paragraph) publication.append(el("p", paragraph));
+  }
   reading.append(el("h3", "Publicación"), publication);
   panel.append(facts, availabilityLabel, actions, reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
   heading.focus({ preventScroll: true });
@@ -764,7 +781,8 @@ async function search() {
     actions.hidden = true;
     searchSubmit.disabled = true;
     saveFields.hidden = false;
-    presetName.focus();
+    presetName.focus({ preventScroll: true });
+    saveFields.scrollIntoView({ block: "nearest" });
   });
   const save = button("Guardar criterios", async () => {
     const name = presetName.value.trim();
@@ -1061,5 +1079,10 @@ async function show(view: string, focusHeading = true) {
   root.dataset.view = view; status.textContent = ""; root.setAttribute("aria-busy", "true");
   try { await selected[1](); if (focusHeading) title.focus(); } finally { root.removeAttribute("aria-busy"); }
 }
-document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => b.addEventListener("click", () => { void busy(b, () => show(b.dataset.view!)); }));
+document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => b.addEventListener("click", () => {
+  void busy(b, async () => {
+    await show(b.dataset.view!);
+    if (mobileNavigation.matches) moreNavigation.open = false;
+  });
+}));
 void show("jobs", false).catch(error => { status.textContent = error.message; });

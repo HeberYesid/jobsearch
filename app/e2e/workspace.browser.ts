@@ -162,6 +162,11 @@ test("en móvil, filtrar y volver al listado mantiene el contexto y el foco", as
   await page.getByText("Filtros de vacantes: Detectadas · 6 h", { exact: true }).click();
   await expect(windowSize).toHaveValue("6");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await expect(page.getByRole("button", { name: "Mi perfil" })).toBeHidden();
+  await page.getByText("Más", { exact: true }).press("Enter");
+  await page.getByRole("button", { name: "Mi perfil" }).press("Enter");
+  await expect(page.getByRole("heading", { name: "Mi perfil", exact: true })).toBeFocused();
+  await expect(page.getByRole("button", { name: "Mi perfil" })).toBeHidden();
 });
 
 test("guardar criterios de búsqueda muestra el nombre antes de hacer la solicitud", async ({ page }) => {
