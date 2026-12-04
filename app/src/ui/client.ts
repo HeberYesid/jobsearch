@@ -22,6 +22,7 @@ initializeTheme();
 const root = document.querySelector<HTMLElement>("#content")!;
 const status = document.querySelector<HTMLElement>("#status")!;
 const title = document.querySelector<HTMLElement>("#page-title")!;
+const pageActions = document.querySelector<HTMLElement>("#page-actions")!;
 const navPaths: Record<string, string> = {
   jobs: "M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5",
   search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
@@ -31,11 +32,25 @@ const navPaths: Record<string, string> = {
   outcomes: "M4 20h17 M7 16v-5 M12 16V4 M17 16V8",
   tools: "M12 3v12 M8 11l4 4 4-4 M4 16v5h16v-5",
 };
-document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(node => {
-  const host = node.querySelector(".nav-symbol"), path = navPaths[node.dataset.view!]; if (!host || !path) return;
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"), drawing = document.createElementNS(svg.namespaceURI, "path");
-  svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "1.6"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); drawing.setAttribute("d", path); svg.append(drawing); host.replaceChildren(svg);
-});
+function icon(path: string, className?: string) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  const drawing = document.createElementNS(svg.namespaceURI, "path");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.6");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  if (className) svg.setAttribute("class", className);
+  drawing.setAttribute("d", path);
+  svg.append(drawing);
+  return svg;
+}
+for (const node of document.querySelectorAll<HTMLButtonElement>("nav [data-view]")) {
+  const path = navPaths[node.dataset.view!];
+  if (path) node.querySelector(".nav-symbol")?.append(icon(path));
+}
 let profiles: Profile[] = [];
 const labels: Record<string, string> = { preparing: "En preparación", saved: "Guardada", ready_for_review: "Lista para revisar", ready_to_submit: "Lista para enviar", submitted: "Enviada", interview: "Entrevista", offer: "Oferta", rejected: "Rechazada", withdrawn: "Retirada", closed_without_submission: "Cerrada sin envío", note: "Nota", next_action: "Siguiente paso", download: "Descarga local", open_link: "Enlace abierto", reply: "Respuesta recibida", interview_round: "Ronda de entrevista", declared: "Declarada", artifact_observed: "Artefacto observado", run_observed: "Ejecución observada", conflicted: "Con evidencia contradictoria", unresolved: "Sin resolver" };
 const label = (value: string) => labels[value] ?? value;
@@ -140,38 +155,61 @@ async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
   field(f, "posted_at", "Fecha original indicada en la fuente (opcional)").placeholder = "AAAA-MM-DD o fecha ISO con zona";
   const capture = disclosure("Guardar una vacante", el("p", "Pega la publicación original. Los datos que no aparezcan quedarán sin conocer.", "muted"), f); capture.className = "job-capture";
   capture.hidden = true;
-  const toolbar = el("div", undefined, "jobs-toolbar"), add = button("Guardar vacante", () => {
+  const add = button("Guardar vacante", () => {
     capture.hidden = !capture.hidden; capture.open = !capture.hidden; add.setAttribute("aria-expanded", String(!capture.hidden));
     if (!capture.hidden) f.querySelector<HTMLInputElement>("input")?.focus();
   });
   capture.id = "job-capture"; add.className = "primary"; add.setAttribute("aria-controls", capture.id); add.setAttribute("aria-expanded", "false");
-  toolbar.append(el("p", "Revisa oportunidades. Decide tu siguiente paso."), add); root.append(toolbar, capture);
-  const filters = form("Filtrar por fecha", "Aplicar filtro", async data => { await jobs(0, String(data.get("recency")), String(data.get("hours")), true); });
+  add.prepend(icon("M12 5v14 M5 12h14", "button-icon"));
+  pageActions.replaceChildren(add);
+  root.append(el("p", "Reúne las vacantes que te interesan y revisa la publicación original antes de postularte.", "page-intro"), capture);
+  const filters = form("Filtrar por fecha", "Aplicar filtro", async data => { await jobs(0, String(data.get("recency")), windowSize.value, true); });
   filters.className = "recency-filters";
-  select(filters, "recency", "Vista de vacantes", [["", "Todas (orden de revisión)"], ["published", "Publicadas recientemente"], ["detected", "Detectadas recientemente"]]).value = mode;
-  select(filters, "hours", "Ventana de tiempo", [["6", "Últimas 6 horas"], ["24", "Últimas 24 horas"], ["72", "Últimas 72 horas"]]).value = hours;
-  root.append(filters, el("p", "Las ventanas son móviles. Una vacante detectada hoy pudo publicarse antes; el filtro de publicación exige una fecha original con hora y zona.", "job-provenance"));
+  const recency = select(filters, "recency", "Vista de vacantes", [["", "Todas (orden de revisión)"], ["published", "Publicadas recientemente"], ["detected", "Detectadas recientemente"]]);
+  const windowSize = select(filters, "hours", "Ventana de tiempo", [["6", "Últimas 6 horas"], ["24", "Últimas 24 horas"], ["72", "Últimas 72 horas"]]);
+  recency.value = mode;
+  windowSize.value = hours;
+  windowSize.disabled = !mode;
+  recency.addEventListener("change", () => { windowSize.disabled = !recency.value; });
+  const filterHelp = disclosure("Cómo se calculan las fechas", el("p", "La ventana cuenta hacia atrás desde ahora. Una vacante detectada hoy pudo publicarse antes. Para filtrar por publicación, la fecha original debe incluir hora y zona horaria."));
+  filterHelp.className = "filter-help";
+  const filterBar = el("div", undefined, "filter-bar");
+  filterBar.append(filters, filterHelp);
+  root.append(filterBar);
   const layout = el("div", undefined, "split"), listPanel = el("section", undefined, "job-list"), list = el("ul", undefined, "records"), detail = el("section"); detail.id = "job-detail";
   list.setAttribute("role", "list");
   const query = new URLSearchParams({ limit: "100", offset: String(page * 100) });
   if (mode) { query.set("recency", mode); query.set("window_hours", hours); }
   const { items, total } = await api<{ items: (Job & { dates?: JobDates; current_evaluation: { tier: string } | null })[]; total: number }>(`jobs?${query}`);
-  const results = el("h2", `${total} ${total === 1 ? "oportunidad" : "oportunidades"}${mode ? ` en ${hours} horas` : total === 1 ? " guardada" : " guardadas"}`, "list-heading");
+  const results = el("h2", undefined, "list-heading");
+  results.append(document.createTextNode(mode ? `Vacantes en ${hours} horas ` : "Vacantes guardadas "), el("span", String(total), "list-count"));
   results.tabIndex = -1; listPanel.append(results, list);
-  if (!items.length) list.append(el("li", mode ? "No hay vacantes con esa fecha en la ventana elegida." : "Todavía no hay vacantes. Guarda una publicación o busca oportunidades para comenzar.", "empty-list"));
+  if (!items.length) {
+    const empty = el("li", undefined, "empty-list");
+    empty.append(el("p", mode ? "Ninguna vacante coincide con este filtro." : "Todavía no has guardado vacantes."),
+      button(mode ? "Ver todas las vacantes" : "Buscar oportunidades", () => mode ? jobs(0, "", "24", true) : show("search")));
+    list.append(empty);
+  }
   for (const job of items) {
     const item = el("li"), row = button("", () => jobDetail(job.id)); row.className = "job-row"; row.dataset.jobId = job.id;
-    row.append(el("span", job.title, "job-row-title"), el("span", job.company ?? "Empresa sin indicar", "job-row-company"), el("span", job.location ?? "Ubicación sin indicar", "job-row-meta"), badge(job.canonical_id ? "Publicación vinculada" : job.current_evaluation ? tierLabels[job.current_evaluation.tier] ?? job.current_evaluation.tier : "Sin evaluar", job.current_evaluation?.tier));
-    for (const [name, date] of dateFacts(job.dates)) if (date) row.append(el("span", `${name}: ${dateText(date)}`, "job-row-meta"));
-    if (job.posted_at && !job.dates?.original_publication && !job.dates?.latest_publication) row.append(el("span", `Fecha informada por la fuente: ${job.posted_at}`, "job-row-meta"));
-    if (job.colombia_eligibility) row.append(el("span", colombiaLabels[job.colombia_eligibility], "job-row-meta"));
+    const meta = el("span", undefined, "job-row-meta");
+    meta.append(el("span", job.company ?? "Empresa sin indicar"), el("span", job.location ?? "Ubicación sin indicar"));
+    row.append(el("span", job.title, "job-row-title"), meta);
+    const state = el("span", undefined, "job-row-state");
+    state.append(badge(job.canonical_id ? "Publicación vinculada" : job.current_evaluation ? tierLabels[job.current_evaluation.tier] ?? job.current_evaluation.tier : "Sin evaluar", job.current_evaluation?.tier));
+    if (mode) {
+      const date = mode === "published" ? job.dates?.original_publication : job.dates?.first_detected;
+      if (date) state.append(el("span", dateText(date), "job-row-date"));
+    }
+    row.append(state, icon("m9 6 6 6-6 6", "row-arrow"));
     item.append(row); list.append(item);
   }
   if (page > 0) { const previous = el("li"); previous.append(button("Página anterior de vacantes", () => jobs(page - 1, mode, hours, true))); list.append(previous); }
   if (total > (page + 1) * 100) { const next = el("li"); next.append(button("Siguiente página de vacantes", () => jobs(page + 1, mode, hours, true))); list.append(next); }
   detail.className = "detail-empty";
-  detail.append(el("span", "↗", "empty-mark"), el("h2", "Una oportunidad a la vez"), el("p", "Selecciona una vacante para leer la publicación, contrastar los requisitos y preparar tu siguiente paso."));
-  detail.querySelector(".empty-mark")?.setAttribute("aria-hidden", "true");
+  const illustration = el("div", undefined, "empty-mark");
+  illustration.append(icon("M6 4h9l3 3v13H6z M14 4v4h4 M9 12h6 M9 16h4"));
+  detail.append(illustration, el("h2", items.length ? "Elige una vacante" : "Tu primera vacante"), el("p", items.length ? "Aquí podrás leer la publicación, revisar sus requisitos y preparar tu postulación." : mode ? "Prueba otra ventana de tiempo o vuelve a la lista completa." : "Guarda una publicación que te interese o busca nuevas oportunidades."));
   layout.append(listPanel, detail); root.append(layout);
   if (focusResults) results.focus();
 }
@@ -181,29 +219,31 @@ async function jobDetail(jobId: string) {
   document.querySelector(".split")?.classList.add("has-selection");
   document.querySelectorAll<HTMLButtonElement>(".job-row").forEach(row => { if (row.dataset.jobId === jobId) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current"); });
   const back = button("Volver a las vacantes", jobListFocus); back.className = "back-to-list";
+  back.prepend(icon("m15 6-6 6 6 6 M9 12h12", "button-icon"));
   const heading = el("h2", job.title); heading.tabIndex = -1;
   panel.replaceChildren(back, heading, el("p", job.company ?? "Empresa sin indicar", "job-company"));
   const facts = el("dl", undefined, "job-facts");
-  const entries = [["Ubicación", job.location ?? "Sin indicar"], ["Salario", job.salary ?? "Sin indicar"], ["Fuente", job.attribution ?? job.source]];
+  const entries = [["Ubicación", job.location ?? "Sin indicar"], ["Salario", job.salary ?? "Sin indicar"], ["Fuente", job.attribution ?? (job.source === "manual" ? "Captura manual" : job.source)]];
   if (job.work_mode) entries.push(["Modalidad", { remote: "Remota", onsite: "Presencial", hybrid: "Híbrida" }[job.work_mode]]);
   if (job.colombia_eligibility) entries.push(["Lugar de contratación", colombiaLabels[job.colombia_eligibility]]);
   if (job.location_restrictions?.length) entries.push(["Ubicaciones publicadas", job.location_restrictions.join("; ")]);
   for (const [name, value] of entries) {
     const entry = el("div"); entry.append(el("dt", name), el("dd", value)); facts.append(entry);
   }
+  const dateList = el("dl", undefined, "job-facts");
   for (const [name, date] of dateFacts(dates)) {
     if (!date && name !== "Primer hallazgo") continue;
     const entry = el("div"), value = el("dd", date ? dateText(date) : "Sin fecha fiable");
     if (date) value.append(el("br"), date.source_url ? anchor(date.source_url, `Fuente: ${date.source}`) : el("small", `Fuente: ${date.source}`));
-    entry.append(el("dt", name), value); facts.append(entry);
+    entry.append(el("dt", name), value); dateList.append(entry);
   }
   if (!dates?.original_publication && !dates?.latest_publication) {
-    const entry = el("div"); entry.append(el("dt", "Publicación"), el("dd", job.posted_at ? `${job.posted_at} (fecha de la fuente, sin confirmar si es la original)` : "Fecha desconocida")); facts.append(entry);
+    const entry = el("div"); entry.append(el("dt", "Publicación"), el("dd", job.posted_at ? `${job.posted_at} (fecha de la fuente, sin confirmar si es la original)` : "Fecha desconocida")); dateList.append(entry);
   }
   const availability = { observed_in_source: "observada en la fuente", closed_observed: "cerrada según la fuente", unavailable: "no disponible", unverified: "sin verificar" };
-  panel.append(facts, el("p", `Última captura: ${displayTime(job.captured_at)} (Bogotá). Disponibilidad: ${availability[job.verification] ?? "sin verificar"}.`, "job-provenance"));
-  if (job.source === "remotive") panel.append(el("p", "Fuente: Remotive. Su API publica las vacantes con un retraso de 24 horas."));
-  if (job.source === "remoteok") panel.append(el("p", "Fuente: Remote OK. El enlace original y el enlace de postulación se conservan por separado."));
+  const provenance = disclosure("Fechas y disponibilidad", dateList, el("p", `Última captura: ${displayTime(job.captured_at)} (Bogotá). Disponibilidad: ${availability[job.verification] ?? "sin verificar"}.`, "job-provenance"));
+  if (job.source === "remotive") provenance.append(el("p", "Fuente: Remotive. Su API publica las vacantes con un retraso de 24 horas."));
+  if (job.source === "remoteok") provenance.append(el("p", "Fuente: Remote OK. El enlace original y el enlace de postulación se conservan por separado."));
   const actions = el("div", undefined, "detail-actions"), prepare = button("Preparar postulación", async () => {
     const application = await api<Application>("applications", { vacancy_id: job.id });
     await show("applications");
@@ -212,8 +252,10 @@ async function jobDetail(jobId: string) {
   actions.append(prepare);
   if (job.url) actions.append(anchor(job.url, "Publicación original"));
   if (job.apply_url && job.apply_url !== job.url) actions.append(anchor(job.apply_url, "Abrir formulario de postulación"));
-  const publication = el("pre", job.text, "source"); publication.lang = job.language;
-  panel.append(actions, hiringContactView(job.id), jobSkillsView(marketApi, job.id, job.language), el("h3", "Publicación"), publication);
+  const reading = el("section", undefined, "job-publication");
+  const publication = el("div", job.text, "job-publication-text"); publication.lang = job.language;
+  reading.append(el("h3", "Publicación"), publication);
+  panel.append(facts, actions, provenance, reading, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
   heading.focus({ preventScroll: true });
   if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
   if (job.language_status === "pending_review") {
@@ -914,12 +956,13 @@ async function outcomeView() {
   }
   await render(14);
 }
-async function show(view: string) {
+async function show(view: string, focusHeading = true) {
   const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); })], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
   const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;
-  document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  pageActions.replaceChildren();
   root.dataset.view = view; status.textContent = ""; root.setAttribute("aria-busy", "true");
-  try { await selected[1](); title.focus({ preventScroll: true }); } finally { root.removeAttribute("aria-busy"); }
+  try { await selected[1](); if (focusHeading) title.focus(); } finally { root.removeAttribute("aria-busy"); }
 }
-document.querySelectorAll<HTMLButtonElement>("[data-view]").forEach(b => b.addEventListener("click", () => { void busy(b, () => show(b.dataset.view!)); }));
-void show("jobs").catch(error => { status.textContent = error.message; });
+document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => b.addEventListener("click", () => { void busy(b, () => show(b.dataset.view!)); }));
+void show("jobs", false).catch(error => { status.textContent = error.message; });

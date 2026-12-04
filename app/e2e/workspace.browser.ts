@@ -134,3 +134,28 @@ test("el siguiente paso y el historial sobreviven una recarga sin registrar un e
   await page.getByText("Historial", { exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: `Siguiente paso: ${nextAction}` })).toHaveCount(1);
 });
+
+test("en móvil, filtrar y volver al listado mantiene el contexto y el foco", async ({ page }) => {
+  const title = "Desarrollador de integraciones de prueba";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await saveVacancy(page, title, "Se requiere experiencia con Python y SQL.");
+
+  const row = page.getByRole("button", { name: new RegExp(title) });
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeFocused();
+  await expect(row).toBeHidden();
+  await page.getByRole("button", { name: "Volver a las vacantes" }).press("Enter");
+  await expect(row).toBeFocused();
+
+  const recency = page.getByLabel("Vista de vacantes");
+  const windowSize = page.getByLabel("Ventana de tiempo");
+  await expect(windowSize).toBeDisabled();
+  await recency.selectOption("detected");
+  await expect(windowSize).toBeEnabled();
+  await windowSize.selectOption("6");
+  await page.getByRole("button", { name: "Aplicar filtro" }).click();
+  await expect(page.getByRole("heading", { name: "Vacantes en 6 horas 1" })).toBeFocused();
+  await expect(row).toBeVisible();
+  await expect(windowSize).toHaveValue("6");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
