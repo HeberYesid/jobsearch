@@ -241,6 +241,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
       const evidenceFilters = { ...selected };
       const tables = rankingTable(ranking, row => openEvidence(page, api, evidenceFilters, ranking.month, row, heading, openJob));
       if (ranking.rows.length) {
+        if (ranking.partial) results.append(el("p", "Los porcentajes describen esta muestra; su cobertura no permite generalizarlos a todo el mercado.", "market-sample-note"));
         if (ranking.rows.some((row, index, rows) => row.count === rows[index - 1]?.count)) {
           results.append(el("p", "Las habilidades con el mismo número de ofertas comparten puesto.", "market-tie"));
         }

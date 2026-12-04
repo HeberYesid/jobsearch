@@ -126,8 +126,8 @@ form > button { margin-block-start: 8px; margin-inline-end: 8px; }
 .search-intro { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 .search-intro p { margin: 0; }
 .board-shortcut { color: var(--link); }
-.search-criteria { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .65fr); gap: .875rem; }
-.search-criteria .field { margin: 0; }
+.search-portal-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .875rem; padding-block: .875rem; }
+.search-portal-fields .field { margin: 0; }
 .search-actions { display: flex; flex-wrap: wrap; align-items: start; gap: .625rem; }
 .search-save { max-inline-size: 36rem; padding: .875rem 1rem; background: var(--subtle); border: 1px solid var(--border); border-radius: var(--control-radius); }
 .search-save .field { margin-block: 0 .625rem; }
@@ -192,6 +192,8 @@ legend { font-weight: 600; padding-inline: 6px; }
 .job-facts dt { font-size: .8125rem; color: var(--muted); }
 .job-facts dd { margin: .125rem 0 0; font-size: .875rem; overflow-wrap: anywhere; font-weight: 600; }
 .job-provenance { font-size: .8rem; color: var(--muted); }
+.job-availability { margin-block: -.5rem 0; color: var(--muted); font-size: .8125rem; }
+.job-availability + .detail-actions { margin-block-start: .75rem; }
 .detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-block: 20px; }
 .detail-actions a { font-size: .85rem; }
 #job-detail .back-to-list { display: none; margin-block-end: 1rem; }
@@ -244,8 +246,6 @@ tbody tr:hover { background: var(--hover); }
   .split:not(.has-selection) #job-detail.detail-empty { display: none; }
   .split.has-selection .job-list { display: none; }
   #job-detail .back-to-list { display: inline-flex; }
-  .search-criteria { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .search-criteria .field:first-child { grid-column: 1 / -1; }
   #content[data-view="search"] > form > fieldset:first-of-type { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 480px) {
@@ -253,7 +253,7 @@ tbody tr:hover { background: var(--hover); }
   .sidebar, .brand, .theme-control { column-gap: .5rem; }
   .page-header { margin-block-end: .75rem; }
   .nav-symbol { display: none; }
-  #content > p.page-intro { margin-block-end: 1rem; }
+  #content > p.page-intro { display: none; }
   .filter-bar { margin-block-end: 1rem; }
   .recency-filters .field { flex-basis: 100%; }
   .filter-help > summary { min-block-size: 44px; padding-block: .75rem; }
@@ -262,7 +262,6 @@ tbody tr:hover { background: var(--hover); }
   form, .application { padding: 1.125rem; }
   th, td { padding: 10px 6px; font-size: .8rem; }
   #content[data-view="search"] > form > fieldset:first-of-type { grid-template-columns: 1fr; }
-  .search-criteria { grid-template-columns: 1fr; }
   .next-step { grid-template-columns: minmax(0, 1fr); }
   .next-step > button { grid-column: 1; grid-row: auto; justify-self: start; margin-block-start: .75rem; }
   form > button + button { margin-inline-start: 0; }
@@ -283,6 +282,7 @@ tbody tr:hover { background: var(--hover); }
 .market-scope, .market-limitations { display: block; font-size: .875rem; }
 .market-scope { margin-block-start: .25rem; }
 .market-tie { margin-block: .75rem 0; color: var(--muted); font-size: .875rem; }
+.market-sample-note { margin-block: .75rem 0; padding-inline-start: .625rem; border-inline-start: 2px solid var(--warning-border); color: var(--warning-text); font-size: .875rem; }
 .market-panel { min-inline-size: 0; margin-block: 20px; padding: clamp(14px, 2.6vw, 28px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .market-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .65fr); gap: 14px 20px; max-inline-size: 48rem; }
 .market-view [hidden] { display: none; }

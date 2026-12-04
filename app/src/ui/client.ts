@@ -66,20 +66,26 @@ function button(text: string, action: () => unknown) {
   node.addEventListener("click", () => { void busy(node, action); }); return node;
 }
 function organizeSearchForm(f: HTMLFormElement) {
-  const criteria = el("div", undefined, "search-criteria"), advanced = el("div"), sources = el("fieldset"), preferences = el("fieldset");
+  const portalControls = el("div", undefined, "search-portal-fields"), advanced = el("div"), sources = el("fieldset"), preferences = el("fieldset");
   sources.append(el("legend", "Fuentes de búsqueda"));
   preferences.append(el("legend", "Permisos de consulta"));
   for (const node of Array.from(f.querySelectorAll<HTMLElement>(":scope > .field"))) {
     const name = node.querySelector<HTMLInputElement | HTMLSelectElement>("input, select")?.name;
-    if (name) (["keywords", "location", "remote"].includes(name) ? criteria : advanced).append(node);
+    if (name === "location" || name === "remote") portalControls.append(node);
+    else if (name && name !== "keywords") advanced.append(node);
   }
   for (const node of Array.from(f.querySelectorAll<HTMLElement>(":scope > .check"))) {
     const name = node.querySelector<HTMLInputElement>("input")?.name;
     (name === "source" ? sources : preferences).append(node);
   }
+  const portalOptions = disclosure("Opciones para LinkedIn e Indeed", portalControls);
+  const portalSources = [...sources.querySelectorAll<HTMLInputElement>('input[value="linkedin"], input[value="indeed"]')];
+  for (const source of portalSources) source.addEventListener("change", () => {
+    portalOptions.open = portalSources.some(input => input.checked);
+  });
   const submit = f.lastElementChild;
-  f.insertBefore(criteria, submit);
   f.insertBefore(sources, submit);
+  f.insertBefore(portalOptions, submit);
   f.insertBefore(disclosure("Opciones avanzadas", advanced), submit);
   f.insertBefore(preferences, submit);
 }
@@ -261,8 +267,11 @@ async function jobDetail(jobId: string) {
   if (!dates?.original_publication && !dates?.latest_publication) {
     const entry = el("div"); entry.append(el("dt", "Publicación"), el("dd", job.posted_at ? `${job.posted_at} (fecha de la fuente, sin confirmar si es la original)` : "Fecha desconocida")); dateList.append(entry);
   }
-  const availability = { observed_in_source: "observada en la fuente", closed_observed: "cerrada según la fuente", unavailable: "no disponible", unverified: "sin verificar" };
-  const provenance = disclosure("Fuente, fechas y disponibilidad", el("p", `Fuente: ${source}.`, "job-provenance"), dateList, el("p", `Última captura: ${displayTime(job.captured_at)} (Bogotá). Disponibilidad: ${availability[job.verification] ?? "sin verificar"}.`, "job-provenance"));
+  const availability = { observed_in_source: "Observada en la fuente", closed_observed: "Cerrada según la fuente", unavailable: "No disponible", unverified: "Sin verificar" };
+  const availabilityTier = job.verification === "closed_observed" || job.verification === "unavailable" ? "blocked" : undefined;
+  const availabilityLabel = el("p", undefined, "job-availability");
+  availabilityLabel.append("Disponibilidad: ", badge(availability[job.verification] ?? "Sin verificar", availabilityTier));
+  const provenance = disclosure("Fuente y fechas", el("p", `Fuente: ${source}.`, "job-provenance"), dateList, el("p", `Última captura: ${displayTime(job.captured_at)} (Bogotá).`, "job-provenance"));
   if (job.source === "remotive") provenance.append(el("p", "Fuente: Remotive. Su API publica las vacantes con un retraso de 24 horas."));
   if (job.source === "remoteok") provenance.append(el("p", "Fuente: Remote OK. El enlace original y el enlace de postulación se conservan por separado."));
   const actions = el("div", undefined, "detail-actions"), prepare = button("Preparar postulación", async () => {
@@ -276,7 +285,7 @@ async function jobDetail(jobId: string) {
   const reading = el("section", undefined, "job-publication");
   const publication = el("div", job.text, "job-publication-text"); publication.lang = job.language;
   reading.append(el("h3", "Publicación"), publication);
-  panel.append(facts, actions, reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
+  panel.append(facts, availabilityLabel, actions, reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
   heading.focus({ preventScroll: true });
   if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
   if (job.language_status === "pending_review") {
@@ -734,16 +743,16 @@ async function search() {
     renderRun(output, run); status.textContent = "Consulta terminada. Revisa el resultado de cada fuente.";
   });
   field(f, "keywords", "Términos de búsqueda, separados por comas", "text", true, "backend");
-  field(f, "location", "Ubicación para LinkedIn/Indeed (por ejemplo Remote)", "text", false, "Remote");
+  field(f, "location", "Ubicación (por ejemplo Remote)", "text", false, "Remote");
   field(f, "jobage", "Antigüedad máxima en días (LinkedIn e Indeed)");
   field(f, "jobage_minutes", "Antigüedad máxima en minutos (solo LinkedIn; excluye días)");
-  select(f, "remote", "Modalidad (para LinkedIn e Indeed)", [["", "Todas"], ["remote", "Remoto"], ["hybrid", "Híbrido"], ["onsite", "Presencial"]]);
+  select(f, "remote", "Modalidad", [["", "Todas"], ["remote", "Remoto"], ["hybrid", "Híbrido"], ["onsite", "Presencial"]]);
   field(f, "page", "Página (LinkedIn e Indeed)", "text", true, "1"); field(f, "limit", "Máximo de resultados por página (LinkedIn e Indeed)", "text", true, "20");
   for (const source of sourceStatus.admitted) {
     const cb = checkbox(f, "source", source.name ?? source.id); cb.value = source.id; cb.checked = source.schedulable !== false;
     if (source.state === "blocked" || source.user_action_required) cb.checked = false;
     if (source.id === "linkedin" || source.id === "indeed") {
-      cb.labels?.[0]?.append(el("span", "Requiere permiso", "source-permission"));
+      cb.closest(".check")?.querySelector("label")?.append(" ", el("span", "Requiere permiso", "source-permission"));
     }
   }
   checkbox(f, "include_details", "Cargar detalle de los primeros resultados (usa peticiones adicionales limitadas).");

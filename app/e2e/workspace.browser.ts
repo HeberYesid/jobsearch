@@ -167,6 +167,13 @@ test("en móvil, filtrar y volver al listado mantiene el contexto y el foco", as
 test("guardar criterios de búsqueda muestra el nombre antes de hacer la solicitud", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  const location = page.getByLabel("Ubicación (por ejemplo Remote)");
+  const linkedIn = page.getByRole("checkbox", { name: "LinkedIn Requiere permiso" });
+  await expect(location).toBeHidden();
+  await linkedIn.check();
+  await expect(location).toBeVisible();
+  await expect(page.getByRole("checkbox", { name: /Autorizo la consulta experimental/ })).not.toBeChecked();
+  await linkedIn.uncheck();
   const name = page.getByLabel("Nombre de los criterios");
   const save = page.getByRole("button", { name: "Guardar criterios", exact: true });
   await expect(name).toBeHidden();
