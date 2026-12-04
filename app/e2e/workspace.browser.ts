@@ -201,3 +201,28 @@ test("guardar criterios de búsqueda muestra el nombre antes de hacer la solicit
   await expect(page.getByRole("button", { name: "Buscar con criterios: Backend para revisar" })).toBeVisible();
   await expect(page.locator("#status")).toContainText("Criterios guardados");
 });
+
+test("Mercado avisa de la muestra limitada en meses con y sin ofertas", async ({ page, request }) => {
+  const posted = "2025-08-05T14:00:00Z";
+  const vacancy = await request.post("/api/jobs", {
+    headers: { "idempotency-key": "vacante-mercado" },
+    data: { title: "Desarrollador backend junior", location: "Remoto, Colombia", text: "Se requiere Python.", language: "es", posted_at: posted },
+  });
+  expect(vacancy.ok()).toBe(true);
+  const refresh = await request.post("/api/market/refresh", {
+    headers: { "idempotency-key": "actualizar-mercado" }, data: { opt_in: false },
+  });
+  expect(refresh.ok()).toBe(true);
+  expect(await refresh.json()).toMatchObject({ status: "scarce" });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Mercado", exact: true }).click();
+  const notice = page.getByRole("status").filter({ hasText: /Última actualización.*muestra limitada/ });
+  await expect(page.getByText("Sin datos: 0 ofertas", { exact: true })).toBeVisible();
+  await expect(notice).toBeVisible();
+
+  await page.getByText("Cambiar búsqueda, mes o perfil", { exact: true }).click();
+  await page.getByLabel("Mes", { exact: true }).selectOption(posted.slice(0, 7));
+  await expect(page.getByText("Muestra: 1 oferta", { exact: true })).toBeVisible();
+  await expect(notice).toBeVisible();
+});

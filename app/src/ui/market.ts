@@ -255,7 +255,6 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
       const notes = [comparison, "Cada oferta cuenta una vez por habilidad. Una mención no implica que sea obligatoria."];
       if (ranking.rows.some((row, index, rows) => row.count === rows[index - 1]?.count)) notes.push("Las habilidades con el mismo número de ofertas comparten puesto.");
       if (ranking.partial) notes.push("La carga inicial y el mes en curso tienen cobertura parcial.");
-      if (settings?.last_run?.status === "scarce") notes.push("La última actualización se completó con una muestra limitada.");
       if (ranking.coverage?.first_seen) notes.push(`Ofertas fechadas por primer hallazgo: ${ranking.coverage.first_seen}.`);
       results.append(disclosure("Cómo leer esta muestra", el("p", notes.join(" "), "muted")));
     } catch (error) {
@@ -288,7 +287,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
 }
 
 const runStates: Record<MarketRun["status"], string> = {
-  running: "en curso", success: "completada", partial: "parcial", scarce: "completada", failed: "fallida", interrupted: "interrumpida",
+  running: "en curso", success: "completada", partial: "parcial", scarce: "completada con una muestra limitada", failed: "fallida", interrupted: "interrumpida",
 };
 const sourceStatus: Record<string, string> = {
   success: "consultada", success_empty: "sin resultados", failed: "falló", deferred_quota: "aplazada por límite de consultas",
