@@ -45,8 +45,9 @@ function table(caption: string, headings: string[]) {
 
 function rankChange(row: MarketRow) {
   if (row.previous_rank === null) return "Entrada al top";
-  if (row.previous_rank > 10) return `Entrada al top desde el #${row.previous_rank}`;
-  const change = row.previous_rank - (row.rank ?? row.previous_rank);
+  if (row.previous_rank > 10) return "Entrada al top";
+  const previous = row.previous_demand_rank ?? row.previous_rank;
+  const change = previous - (row.demand_rank ?? previous);
   if (change === 0) return "Sin cambio";
   return change > 0 ? `Sube ${change}` : `Baja ${-change}`;
 }
@@ -72,9 +73,7 @@ function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => voi
     bar.setAttribute("aria-hidden", "true");
     bar.style.setProperty("--share", `${row.percent}%`);
     if (ranking.total > 1) share.append(bar);
-    const position = el("td", String(row.rank));
-    if (rows.some(other => other !== row && other.count === row.count)) position.append(el("span", "Empate", "market-tie-mark"));
-    entry.append(skillCell(row), position, el("td", String(row.count)), share);
+    entry.append(skillCell(row), el("td", String(row.demand_rank)), el("td", String(row.count)), share);
     if (compare) entry.append(el("td", rankChange(row)));
     if (showProfile) entry.append(el("td", row.in_profile ? "Sí" : "No"));
     current.body.append(entry);
@@ -82,7 +81,7 @@ function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => voi
   const former = table("Habilidades que salieron del top", ["Habilidad", "Puesto anterior", "Puesto actual", "Ofertas", "% de ofertas", ...profileHeading]);
   for (const row of exits) {
     const entry = el("tr");
-    entry.append(skillCell(row), ...[row.previous_rank ?? "—", row.rank ?? "—", row.count, showPercent(row.percent)].map(value => el("td", String(value))));
+    entry.append(skillCell(row), ...[row.previous_demand_rank ?? "—", row.demand_rank ?? "—", row.count, showPercent(row.percent)].map(value => el("td", String(value))));
     if (showProfile) entry.append(el("td", row.in_profile ? "Sí" : "No"));
     former.body.append(entry);
   }
@@ -243,7 +242,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
       const tables = rankingTable(ranking, row => openEvidence(page, api, evidenceFilters, ranking.month, row, heading, openJob));
       if (ranking.rows.length) {
         if (ranking.rows.some((row, index, rows) => row.count === rows[index - 1]?.count)) {
-          results.append(el("p", "A igual número de ofertas, el puesto no indica mayor demanda.", "market-tie"));
+          results.append(el("p", "Las habilidades con el mismo número de ofertas comparten puesto.", "market-tie"));
         }
         results.append(tables.current);
         if (selected.missing && ranking.profile_available) results.append(el("p", "El filtro conserva el puesto y el porcentaje del ranking completo.", "muted"));
@@ -327,7 +326,7 @@ function openEvidence(page: HTMLElement, api: MarketApi, filters: MarketFilters,
       for (const item of record.history.toSorted((a, b) => b.month.localeCompare(a.month))) {
         const row = el("tr"), month = el("th", showMonth(item.month));
         month.scope = "row";
-        row.append(month, ...[item.count, item.total, item.total ? showPercent(item.percent) : "—", item.rank ?? "—"].map(value => el("td", String(value))));
+        row.append(month, ...[item.count, item.total, item.total ? showPercent(item.percent) : "—", item.demand_rank ?? "—"].map(value => el("td", String(value))));
         history.body.append(row);
       }
       content.append(record.history.length ? history.wrapper : el("p", "No hay historial mensual para esta habilidad."));

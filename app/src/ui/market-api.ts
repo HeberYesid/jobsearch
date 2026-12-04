@@ -39,9 +39,11 @@ export type MarketRow = {
   skill: string;
   label: string;
   rank: number | null;
+  demand_rank: number | null;
   count: number;
   percent: number;
   previous_rank: number | null;
+  previous_demand_rank: number | null;
   in_profile: boolean;
 };
 
@@ -61,7 +63,7 @@ export type MarketRanking = {
 export type MarketEvidence = {
   skill: string;
   label: string;
-  history: { month: string; count: number; total: number; percent: number | null; rank: number | null }[];
+  history: { month: string; count: number; total: number; percent: number | null; rank: number | null; demand_rank: number | null }[];
   jobs: (MarketMention & { id: string; title: string; company: string | null })[];
 };
 

@@ -84,8 +84,21 @@ test("conserva el rango fuera del top, muestra entradas/salidas y no renumera al
   expect(marketReport(db, { month: "2026-05", missing: "1" })).toMatchObject({ profile_available: true, total: 2,
     rows: [expect.objectContaining({ skill: "docker", rank: 2, in_profile: false })] });
   const evidence = marketEvidence(db, { month: "2026-06", top: "1" }, "python");
-  expect(evidence.history).toContainEqual({ month: "2026-06", count: 1, total: 3, percent: 33.3, rank: 2 });
+  expect(evidence.history).toContainEqual({ month: "2026-06", count: 1, total: 3, percent: 33.3, rank: 2, demand_rank: 2 });
   expect(evidence.history.find(point => point.month === "2026-07")).toMatchObject({ count: 0, total: 0, rank: null });
+});
+
+test("las habilidades empatadas comparten puesto por demanda sin cambiar el orden del top", () => {
+  const w = fixture(), db = w.store;
+  capture(w, "Git, Docker, PostgreSQL, Python y Linux", "2026-05-03");
+  capture(w, "Git, Docker, PostgreSQL y Python", "2026-05-06");
+  capture(w, "Git", "2026-05-08");
+  const report = marketReport(db, { month: "2026-05" });
+  expect(report.rows.map(row => [row.skill, row.rank, row.demand_rank])).toEqual([
+    ["git", 1, 1], ["docker", 2, 2], ["postgresql", 3, 2], ["python", 4, 2], ["linux", 5, 5],
+  ]);
+  expect(marketReport(db, { month: "2026-05", top: "2" }).rows.map(row => row.skill)).toEqual(["git", "docker"]);
+  expect(marketEvidence(db, { month: "2026-05" }, "python").history).toContainEqual(expect.objectContaining({ month: "2026-05", rank: 4, demand_rank: 2 }));
 });
 
 test("valida filtros y forma segmentos históricos exclusivamente desde las membresías", () => {

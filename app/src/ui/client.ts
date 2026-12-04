@@ -243,7 +243,8 @@ async function jobDetail(jobId: string) {
   const heading = el("h2", job.title); heading.tabIndex = -1;
   panel.replaceChildren(back, heading, el("p", job.company ?? "Empresa sin indicar", "job-company"));
   const facts = el("dl", undefined, "job-facts");
-  const entries = [["Ubicación", job.location ?? "Sin indicar"], ["Salario", job.salary ?? "Sin indicar"], ["Fuente", job.attribution ?? (job.source === "manual" ? "Captura manual" : job.source)]];
+  const source = job.attribution ?? (job.source === "manual" ? "Captura manual" : job.source);
+  const entries = [["Ubicación", job.location ?? "Sin indicar"], ["Salario", job.salary ?? "Sin indicar"]];
   if (job.work_mode) entries.push(["Modalidad", { remote: "Remota", onsite: "Presencial", hybrid: "Híbrida" }[job.work_mode]]);
   if (job.colombia_eligibility) entries.push(["Lugar de contratación", colombiaLabels[job.colombia_eligibility]]);
   if (job.location_restrictions?.length) entries.push(["Ubicaciones publicadas", job.location_restrictions.join("; ")]);
@@ -261,7 +262,7 @@ async function jobDetail(jobId: string) {
     const entry = el("div"); entry.append(el("dt", "Publicación"), el("dd", job.posted_at ? `${job.posted_at} (fecha de la fuente, sin confirmar si es la original)` : "Fecha desconocida")); dateList.append(entry);
   }
   const availability = { observed_in_source: "observada en la fuente", closed_observed: "cerrada según la fuente", unavailable: "no disponible", unverified: "sin verificar" };
-  const provenance = disclosure("Fechas y disponibilidad", dateList, el("p", `Última captura: ${displayTime(job.captured_at)} (Bogotá). Disponibilidad: ${availability[job.verification] ?? "sin verificar"}.`, "job-provenance"));
+  const provenance = disclosure("Fuente, fechas y disponibilidad", el("p", `Fuente: ${source}.`, "job-provenance"), dateList, el("p", `Última captura: ${displayTime(job.captured_at)} (Bogotá). Disponibilidad: ${availability[job.verification] ?? "sin verificar"}.`, "job-provenance"));
   if (job.source === "remotive") provenance.append(el("p", "Fuente: Remotive. Su API publica las vacantes con un retraso de 24 horas."));
   if (job.source === "remoteok") provenance.append(el("p", "Fuente: Remote OK. El enlace original y el enlace de postulación se conservan por separado."));
   const actions = el("div", undefined, "detail-actions"), prepare = button("Preparar postulación", async () => {
@@ -275,7 +276,7 @@ async function jobDetail(jobId: string) {
   const reading = el("section", undefined, "job-publication");
   const publication = el("div", job.text, "job-publication-text"); publication.lang = job.language;
   reading.append(el("h3", "Publicación"), publication);
-  panel.append(facts, actions, provenance, reading, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
+  panel.append(facts, actions, reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
   heading.focus({ preventScroll: true });
   if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
   if (job.language_status === "pending_review") {
@@ -741,9 +742,12 @@ async function search() {
   for (const source of sourceStatus.admitted) {
     const cb = checkbox(f, "source", source.name ?? source.id); cb.value = source.id; cb.checked = source.schedulable !== false;
     if (source.state === "blocked" || source.user_action_required) cb.checked = false;
+    if (source.id === "linkedin" || source.id === "indeed") {
+      cb.labels?.[0]?.append(el("span", "Requiere permiso", "source-permission"));
+    }
   }
   checkbox(f, "include_details", "Cargar detalle de los primeros resultados (usa peticiones adicionales limitadas).");
-  checkbox(f, "opt_in", "Confirmo el uso experimental de fuentes condicionales en páginas públicas, de bajo volumen y sin cuenta, cookies ni envío de postulaciones.");
+  checkbox(f, "opt_in", "Autorizo la consulta experimental de páginas públicas de LinkedIn o Indeed en esta búsqueda, en bajo volumen y sin cuenta, cookies ni envío de postulaciones.");
   organizeSearchForm(f);
   root.append(f, output, watched, await scheduleView());
   const searchSubmit = f.querySelector<HTMLButtonElement>('button[type="submit"]')!;

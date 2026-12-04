@@ -119,6 +119,7 @@ textarea { resize: vertical; min-block-size: 120px; }
 .check { display: flex; align-items: start; gap: 10px; margin-block: 16px; }
 .check input { inline-size: 18px; min-inline-size: 18px; min-block-size: 18px; block-size: 18px; margin: 4px 0 0; accent-color: var(--accent); }
 .check label { font-weight: 400; }
+.source-permission { display: inline-block; margin-inline-start: .4rem; padding: .125rem .4rem; border-radius: .35rem; color: var(--warning-text); background: var(--warning-bg); font-size: .75rem; }
 form > button + button, section > button + button { margin-inline-start: 8px; }
 form > button { margin-block-start: 8px; margin-inline-end: 8px; }
 #content[data-view="search"] > form { max-inline-size: none; }
@@ -257,6 +258,7 @@ tbody tr:hover { background: var(--hover); }
   .recency-filters .field { flex-basis: 100%; }
   .filter-help > summary { min-block-size: 44px; padding-block: .75rem; }
   .job-facts { gap: .75rem; }
+  #job-detail > .job-facts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr)); }
   form, .application { padding: 1.125rem; }
   th, td { padding: 10px 6px; font-size: .8rem; }
   #content[data-view="search"] > form > fieldset:first-of-type { grid-template-columns: 1fr; }
@@ -281,7 +283,6 @@ tbody tr:hover { background: var(--hover); }
 .market-scope, .market-limitations { display: block; font-size: .875rem; }
 .market-scope { margin-block-start: .25rem; }
 .market-tie { margin-block: .75rem 0; color: var(--muted); font-size: .875rem; }
-.market-tie-mark { display: block; color: var(--muted); font-size: .75rem; }
 .market-panel { min-inline-size: 0; margin-block: 20px; padding: clamp(14px, 2.6vw, 28px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .market-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .65fr); gap: 14px 20px; max-inline-size: 48rem; }
 .market-view [hidden] { display: none; }
