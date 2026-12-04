@@ -128,7 +128,10 @@ form > button { margin-block-start: 8px; margin-inline-end: 8px; }
 .search-criteria { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, .65fr); gap: .875rem; }
 .search-criteria .field { margin: 0; }
 .search-actions { display: flex; flex-wrap: wrap; align-items: start; gap: .625rem; }
-.search-save .field { margin-block: 0 .5rem; }
+.search-save { max-inline-size: 36rem; padding: .875rem 1rem; background: var(--subtle); border: 1px solid var(--border); border-radius: var(--control-radius); }
+.search-save .field { margin-block: 0 .625rem; }
+.field-error { color: var(--danger-text); font-size: .875rem; margin-block: 0 .625rem; }
+[aria-invalid="true"] { border-color: var(--danger-text); }
 #content[data-view="search"] > form > fieldset:first-of-type { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 18px; }
 #content[data-view="search"] > form > fieldset:first-of-type .check { margin-block: .375rem; }
 fieldset { min-inline-size: 0; border: 1px solid var(--border); border-radius: 6px; padding: 18px; margin-block: 20px; }
@@ -246,7 +249,7 @@ tbody tr:hover { background: var(--hover); }
 }
 @media (max-width: 480px) {
   :root { --gutter: 1rem; }
-  .theme-control label { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sidebar, .brand, .theme-control { column-gap: .5rem; }
   .page-header { margin-block-end: .75rem; }
   .nav-symbol { display: none; }
   #content > p.page-intro { margin-block-end: 1rem; }
@@ -278,6 +281,7 @@ tbody tr:hover { background: var(--hover); }
 .market-scope, .market-limitations { display: block; font-size: .875rem; }
 .market-scope { margin-block-start: .25rem; }
 .market-tie { margin-block: .75rem 0; color: var(--muted); font-size: .875rem; }
+.market-tie-mark { display: block; color: var(--muted); font-size: .75rem; }
 .market-panel { min-inline-size: 0; margin-block: 20px; padding: clamp(14px, 2.6vw, 28px); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .market-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .65fr); gap: 14px 20px; max-inline-size: 48rem; }
 .market-view [hidden] { display: none; }

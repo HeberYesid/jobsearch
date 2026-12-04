@@ -72,7 +72,9 @@ function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => voi
     bar.setAttribute("aria-hidden", "true");
     bar.style.setProperty("--share", `${row.percent}%`);
     if (ranking.total > 1) share.append(bar);
-    entry.append(skillCell(row), el("td", String(row.rank)), el("td", String(row.count)), share);
+    const position = el("td", String(row.rank));
+    if (rows.some(other => other !== row && other.count === row.count)) position.append(el("span", "Empate", "market-tie-mark"));
+    entry.append(skillCell(row), position, el("td", String(row.count)), share);
     if (compare) entry.append(el("td", rankChange(row)));
     if (showProfile) entry.append(el("td", row.in_profile ? "Sí" : "No"));
     current.body.append(entry);

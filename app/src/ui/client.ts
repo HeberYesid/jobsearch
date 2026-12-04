@@ -725,7 +725,7 @@ async function search() {
     watchedBoardsView(unread => { boardShortcut.textContent = unread ? `Empresas vigiladas (${unread} sin leer)` : "Empresas vigiladas"; }),
   ]);
   const searchIntro = el("div", undefined, "search-intro");
-  searchIntro.append(el("p", "Consulta fuentes públicas y revisa las ofertas antes de guardarlas.", "muted"), boardShortcut);
+  searchIntro.append(el("p", "Consulta fuentes públicas. Las coincidencias se guardan en Vacantes para que puedas revisarlas.", "muted"), boardShortcut);
   root.replaceChildren(searchIntro);
   const output = el("div"), f = form("Buscar oportunidades públicas", "Buscar oportunidades", async data => {
     output.replaceChildren(el("p", "Consultando las fuentes elegidas…"));
@@ -746,30 +746,51 @@ async function search() {
   checkbox(f, "opt_in", "Confirmo el uso experimental de fuentes condicionales en páginas públicas, de bajo volumen y sin cuenta, cookies ni envío de postulaciones.");
   organizeSearchForm(f);
   root.append(f, output, watched, await scheduleView());
+  const searchSubmit = f.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  const openSave = button("Guardar criterios", () => {
+    actions.hidden = true;
+    searchSubmit.disabled = true;
+    saveFields.hidden = false;
+    presetName.focus();
+  });
   const save = button("Guardar criterios", async () => {
-    if (saveFields.hidden || !presetName.value.trim()) {
-      saveFields.hidden = false;
-      save.setAttribute("aria-expanded", "true");
+    const name = presetName.value.trim();
+    if (!name) {
+      nameError.hidden = false;
+      presetName.setAttribute("aria-invalid", "true");
       presetName.focus();
       return;
     }
-    const data = new FormData(f), name = presetName.value.trim();
-    await api("search-presets", { name, ...searchCriteria(data) });
+    await api("search-presets", { name, ...searchCriteria(new FormData(f)) });
     await search(); status.textContent = "Criterios guardados sin cambiar tu perfil. Los permisos se confirman para cada búsqueda.";
   });
   const saveFields = el("div", undefined, "search-save"), actions = el("div", undefined, "search-actions");
   saveFields.hidden = true;
-  saveFields.id = "save-search-fields";
-  const presetName = field(saveFields, "preset_name", "Nombre de los criterios");
+  const presetName = field(saveFields, "preset_name", "Nombre de los criterios (obligatorio)");
+  const nameError = el("p", "Escribe un nombre para guardar estos criterios.", "field-error");
+  nameError.id = "save-search-error";
+  nameError.hidden = true;
+  presetName.setAttribute("aria-describedby", nameError.id);
+  const clearNameError = () => { nameError.hidden = true; presetName.removeAttribute("aria-invalid"); };
+  presetName.addEventListener("input", clearNameError);
   presetName.addEventListener("keydown", event => {
     if (event instanceof KeyboardEvent && event.key === "Enter" && !event.isComposing) {
       event.preventDefault();
       save.click();
     }
   });
-  save.setAttribute("aria-controls", saveFields.id);
-  save.setAttribute("aria-expanded", "false");
-  actions.append(f.lastElementChild!, save);
+  const cancel = button("Cancelar", () => {
+    clearNameError();
+    saveFields.hidden = true;
+    actions.hidden = false;
+    searchSubmit.disabled = false;
+    openSave.focus();
+  });
+  save.className = "primary";
+  const saveActions = el("div", undefined, "search-actions");
+  saveActions.append(save, cancel);
+  saveFields.append(nameError, saveActions);
+  actions.append(searchSubmit, openSave);
   f.append(saveFields, actions);
   const presets = await api<{ id: string; name: string }[]>("search-presets");
   if (presets.length) {

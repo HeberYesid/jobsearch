@@ -173,6 +173,13 @@ test("guardar criterios de búsqueda muestra el nombre antes de hacer la solicit
   await save.click();
   await expect(name).toBeFocused();
   await expect(page.locator("#status")).toBeEmpty();
+  await save.click();
+  await expect(name).toBeFocused();
+  await expect(page.getByText("Escribe un nombre para guardar estos criterios.")).toBeVisible();
+  await page.getByRole("button", { name: "Cancelar", exact: true }).click();
+  await expect(save).toBeFocused();
+  await expect(name).toBeHidden();
+  await save.click();
   await name.fill("Backend para revisar");
   await name.press("Enter");
   await expect(page.getByRole("button", { name: "Buscar con criterios: Backend para revisar" })).toBeVisible();
