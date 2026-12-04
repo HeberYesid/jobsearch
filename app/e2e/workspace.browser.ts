@@ -120,8 +120,10 @@ test("el siguiente paso y el historial sobreviven una recarga sin registrar un e
   await page.getByRole("button", { name: "Preparar postulación" }).click();
   await expect(page.getByRole("heading", { name: "Postulaciones", exact: true })).toBeVisible();
   await expect(status).toHaveText("Preparación registrada. El envío sigue pendiente.");
-  await page.getByText("Documentos, historial y avances", { exact: true }).click();
-  await page.getByLabel("Qué harás después (obligatorio)").fill(nextAction);
+  await page.getByRole("button", { name: "Definir siguiente paso" }).click();
+  const nextNotes = page.getByLabel("Qué harás después (obligatorio)");
+  await expect(nextNotes).toBeFocused();
+  await nextNotes.fill(nextAction);
   await page.getByRole("button", { name: "Guardar siguiente paso" }).click();
   await expect(status).toHaveText("Siguiente paso guardado.");
 
@@ -129,7 +131,7 @@ test("el siguiente paso y el historial sobreviven una recarga sin registrar un e
   await page.getByRole("button", { name: "Postulaciones", exact: true }).click();
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(page.getByText("En preparación", { exact: true })).toBeVisible();
-  await expect(page.getByText(`Siguiente paso: ${nextAction}. Fecha: Sin definir`, { exact: true })).toBeVisible();
+  await expect(page.getByText(nextAction, { exact: true })).toBeVisible();
   await page.getByText("Documentos, historial y avances", { exact: true }).click();
   await page.getByText("Historial", { exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: `Siguiente paso: ${nextAction}` })).toHaveCount(1);
@@ -149,13 +151,15 @@ test("en móvil, filtrar y volver al listado mantiene el contexto y el foco", as
 
   const recency = page.getByLabel("Vista de vacantes");
   const windowSize = page.getByLabel("Ventana de tiempo");
-  await expect(windowSize).toBeDisabled();
+  await page.getByText("Filtros de vacantes: Todas", { exact: true }).click();
+  await expect(windowSize).toBeHidden();
   await recency.selectOption("detected");
   await expect(windowSize).toBeEnabled();
   await windowSize.selectOption("6");
   await page.getByRole("button", { name: "Aplicar filtro" }).click();
   await expect(page.getByRole("heading", { name: "Vacantes en 6 horas 1" })).toBeFocused();
   await expect(row).toBeVisible();
+  await page.getByText("Filtros de vacantes: Detectadas · 6 h", { exact: true }).click();
   await expect(windowSize).toHaveValue("6");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });

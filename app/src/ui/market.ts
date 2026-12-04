@@ -43,8 +43,7 @@ function table(caption: string, headings: string[]) {
   return { wrapper: container, body };
 }
 
-function rankChange(row: MarketRow, hasPrevious: boolean) {
-  if (!hasPrevious) return "Sin comparación";
+function rankChange(row: MarketRow) {
   if (row.previous_rank === null) return "Entrada al top";
   if (row.previous_rank > 10) return `Entrada al top desde el #${row.previous_rank}`;
   const change = row.previous_rank - (row.rank ?? row.previous_rank);
@@ -54,7 +53,9 @@ function rankChange(row: MarketRow, hasPrevious: boolean) {
 
 function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => void) {
   const { rows, exits, previous_total, category } = ranking;
-  const current = table(`Top 10 · ${marketCategories[category]}`, ["Habilidad", "Puesto", "Ofertas", "% de ofertas", "Cambio de puesto", "En tu perfil"]);
+  const compare = Boolean(previous_total), showProfile = ranking.profile_available !== false;
+  const profileHeading = showProfile ? ["En tu perfil"] : [];
+  const current = table(`Top 10 · ${marketCategories[category]}`, ["Habilidad", "Puesto", "Ofertas", "% de ofertas", ...(compare ? ["Cambio de puesto"] : []), ...profileHeading]);
   const skillCell = (row: MarketRow) => {
     const skill = action(row.label, () => openSkill(row));
     skill.className = "market-skill";
@@ -71,14 +72,16 @@ function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => voi
     bar.setAttribute("aria-hidden", "true");
     bar.style.setProperty("--share", `${row.percent}%`);
     share.append(bar);
-    entry.append(skillCell(row), el("td", String(row.rank)), el("td", String(row.count)), share,
-      el("td", rankChange(row, Boolean(previous_total))), el("td", ranking.profile_available === false ? "Sin perfil" : row.in_profile ? "Sí" : "No"));
+    entry.append(skillCell(row), el("td", String(row.rank)), el("td", String(row.count)), share);
+    if (compare) entry.append(el("td", rankChange(row)));
+    if (showProfile) entry.append(el("td", row.in_profile ? "Sí" : "No"));
     current.body.append(entry);
   }
-  const former = table("Habilidades que salieron del top", ["Habilidad", "Puesto anterior", "Puesto actual", "Ofertas", "% de ofertas", "En tu perfil"]);
+  const former = table("Habilidades que salieron del top", ["Habilidad", "Puesto anterior", "Puesto actual", "Ofertas", "% de ofertas", ...profileHeading]);
   for (const row of exits) {
     const entry = el("tr");
-    entry.append(skillCell(row), ...[row.previous_rank ?? "—", row.rank ?? "—", row.count, showPercent(row.percent), ranking.profile_available === false ? "Sin perfil" : row.in_profile ? "Sí" : "No"].map(value => el("td", String(value))));
+    entry.append(skillCell(row), ...[row.previous_rank ?? "—", row.rank ?? "—", row.count, showPercent(row.percent)].map(value => el("td", String(value))));
+    if (showProfile) entry.append(el("td", row.in_profile ? "Sí" : "No"));
     former.body.append(entry);
   }
   return { current: current.wrapper, former: former.wrapper };
@@ -231,6 +234,8 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
         missingField.querySelector("label")!.textContent = "No figura en mi perfil";
       }
       if (!ranking.total) return;
+      if (!ranking.previous_total) rankingStatus.append(" · Sin datos del mes anterior");
+      if (ranking.profile_available === false) rankingStatus.append(" · Sin perfil aprobado");
       const evidenceFilters = { ...selected };
       const tables = rankingTable(ranking, row => openEvidence(page, api, evidenceFilters, ranking.month, row, heading, openJob));
       if (ranking.rows.length) {

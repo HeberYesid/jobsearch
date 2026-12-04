@@ -66,18 +66,19 @@ function button(text: string, action: () => unknown) {
   node.addEventListener("click", () => { void busy(node, action); }); return node;
 }
 function organizeSearchForm(f: HTMLFormElement) {
-  const advanced = el("div"), sources = el("fieldset"), preferences = el("fieldset");
+  const criteria = el("div", undefined, "search-criteria"), advanced = el("div"), sources = el("fieldset"), preferences = el("fieldset");
   sources.append(el("legend", "Fuentes de búsqueda"));
   preferences.append(el("legend", "Permisos de consulta"));
   for (const node of Array.from(f.querySelectorAll<HTMLElement>(":scope > .field"))) {
     const name = node.querySelector<HTMLInputElement | HTMLSelectElement>("input, select")?.name;
-    if (name && !["keywords", "location", "remote"].includes(name)) advanced.append(node);
+    if (name) (["keywords", "location", "remote"].includes(name) ? criteria : advanced).append(node);
   }
   for (const node of Array.from(f.querySelectorAll<HTMLElement>(":scope > .check"))) {
     const name = node.querySelector<HTMLInputElement>("input")?.name;
     (name === "source" ? sources : preferences).append(node);
   }
   const submit = f.lastElementChild;
+  f.insertBefore(criteria, submit);
   f.insertBefore(sources, submit);
   f.insertBefore(disclosure("Opciones avanzadas", advanced), submit);
   f.insertBefore(preferences, submit);
@@ -156,39 +157,58 @@ async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
   const capture = disclosure("Guardar una vacante", el("p", "Pega la publicación original. Los datos que no aparezcan quedarán sin conocer.", "muted"), f); capture.className = "job-capture";
   capture.hidden = true;
   const add = button("Guardar vacante", () => {
-    capture.hidden = !capture.hidden; capture.open = !capture.hidden; add.setAttribute("aria-expanded", String(!capture.hidden));
+    capture.hidden = !capture.hidden;
+    capture.open = !capture.hidden;
+    add.setAttribute("aria-expanded", String(!capture.hidden));
     if (!capture.hidden) f.querySelector<HTMLInputElement>("input")?.focus();
   });
   capture.id = "job-capture"; add.className = "primary"; add.setAttribute("aria-controls", capture.id); add.setAttribute("aria-expanded", "false");
   add.prepend(icon("M12 5v14 M5 12h14", "button-icon"));
   pageActions.replaceChildren(add);
-  root.append(el("p", "Reúne las vacantes que te interesan y revisa la publicación original antes de postularte.", "page-intro"), capture);
+  root.append(el("p", "Revisa las vacantes que guardaste y consulta su publicación original.", "page-intro"), capture);
   const filters = form("Filtrar por fecha", "Aplicar filtro", async data => { await jobs(0, String(data.get("recency")), windowSize.value, true); });
   filters.className = "recency-filters";
   const recency = select(filters, "recency", "Vista de vacantes", [["", "Todas (orden de revisión)"], ["published", "Publicadas recientemente"], ["detected", "Detectadas recientemente"]]);
   const windowSize = select(filters, "hours", "Ventana de tiempo", [["6", "Últimas 6 horas"], ["24", "Últimas 24 horas"], ["72", "Últimas 72 horas"]]);
   recency.value = mode;
   windowSize.value = hours;
-  windowSize.disabled = !mode;
-  recency.addEventListener("change", () => { windowSize.disabled = !recency.value; });
+  const updateWindow = () => {
+    windowSize.disabled = !recency.value;
+    windowSize.closest<HTMLElement>(".field")!.hidden = windowSize.disabled;
+  };
+  updateWindow();
+  recency.addEventListener("change", updateWindow);
   const filterHelp = disclosure("Cómo se calculan las fechas", el("p", "La ventana cuenta hacia atrás desde ahora. Una vacante detectada hoy pudo publicarse antes. Para filtrar por publicación, la fecha original debe incluir hora y zona horaria."));
   filterHelp.className = "filter-help";
-  const filterBar = el("div", undefined, "filter-bar");
-  filterBar.append(filters, filterHelp);
-  root.append(filterBar);
+  const applied = mode === "published" ? `Publicadas · ${hours} h` : mode === "detected" ? `Detectadas · ${hours} h` : "Todas";
+  const filterBody = el("div", undefined, "filter-body");
+  filterBody.append(filters, filterHelp);
+  const filterBar = disclosure(`Filtros de vacantes: ${applied}`, filterBody);
+  filterBar.className = "filter-bar";
   const layout = el("div", undefined, "split"), listPanel = el("section", undefined, "job-list"), list = el("ul", undefined, "records"), detail = el("section"); detail.id = "job-detail";
   list.setAttribute("role", "list");
   const query = new URLSearchParams({ limit: "100", offset: String(page * 100) });
   if (mode) { query.set("recency", mode); query.set("window_hours", hours); }
   const { items, total } = await api<{ items: (Job & { dates?: JobDates; current_evaluation: { tier: string } | null })[]; total: number }>(`jobs?${query}`);
+  if (total || mode) root.append(filterBar);
   const results = el("h2", undefined, "list-heading");
   results.append(document.createTextNode(mode ? `Vacantes en ${hours} horas ` : "Vacantes guardadas "), el("span", String(total), "list-count"));
   results.tabIndex = -1; listPanel.append(results, list);
   if (!items.length) {
-    const empty = el("li", undefined, "empty-list");
-    empty.append(el("p", mode ? "Ninguna vacante coincide con este filtro." : "Todavía no has guardado vacantes."),
-      button(mode ? "Ver todas las vacantes" : "Buscar oportunidades", () => mode ? jobs(0, "", "24", true) : show("search")));
-    list.append(empty);
+    // Conserva la paginación si cambió el total mientras se recorría la lista.
+    if (page > 0) return jobs(page - 1, mode, hours, focusResults);
+    const empty = el("section", undefined, "empty-jobs");
+    const mark = el("div", undefined, "empty-mark");
+    mark.append(icon("M6 4h9l3 3v13H6z M14 4v4h4 M9 12h6 M9 16h4"));
+    const heading = el("h2", mode ? "Sin coincidencias para este filtro" : "Tu primera vacante");
+    heading.tabIndex = -1;
+    const actions = el("div", undefined, "detail-actions");
+    if (mode) actions.append(button("Ver todas las vacantes", () => jobs(0, "", "24", true)));
+    else actions.append(add, button("Buscar oportunidades", () => show("search")));
+    empty.append(mark, heading, el("p", mode ? "Elige otra ventana de tiempo o vuelve a la lista completa." : "Pega una publicación que ya encontraste o busca nuevas oportunidades desde aquí."), actions);
+    root.append(empty);
+    if (focusResults) heading.focus();
+    return;
   }
   for (const job of items) {
     const item = el("li"), row = button("", () => jobDetail(job.id)); row.className = "job-row"; row.dataset.jobId = job.id;
@@ -209,7 +229,7 @@ async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
   detail.className = "detail-empty";
   const illustration = el("div", undefined, "empty-mark");
   illustration.append(icon("M6 4h9l3 3v13H6z M14 4v4h4 M9 12h6 M9 16h4"));
-  detail.append(illustration, el("h2", items.length ? "Elige una vacante" : "Tu primera vacante"), el("p", items.length ? "Aquí podrás leer la publicación, revisar sus requisitos y preparar tu postulación." : mode ? "Prueba otra ventana de tiempo o vuelve a la lista completa." : "Guarda una publicación que te interese o busca nuevas oportunidades."));
+  detail.append(illustration, el("h2", "Elige una vacante"), el("p", "Aquí podrás leer la publicación, revisar sus requisitos y preparar tu postulación."));
   layout.append(listPanel, detail); root.append(layout);
   if (focusResults) results.focus();
 }
@@ -595,10 +615,20 @@ async function applications(page = 0) {
   await loadProfiles();
   root.replaceChildren(el("p", "Prepara, registra avances y define tu siguiente paso. Solo registra un envío cuando realmente se haya completado."));
   const { items, total } = await api<{ items: Application[]; total: number }>(`applications?limit=100&offset=${page * 100}`);
-  if (!items.length) root.append(el("p", "Todavía no hay postulaciones. Elige «Preparar postulación» desde una vacante."));
+  if (!items.length) {
+    const empty = el("section", undefined, "application");
+    empty.append(el("h2", "Aún no tienes postulaciones"), el("p", "Abre una vacante y elige «Preparar postulación». Para empezar, puedes volver a tus vacantes guardadas."), button("Ir a mis vacantes", () => show("jobs")));
+    root.append(empty);
+  }
   for (const a of items.toReversed()) {
     const [{ job }, detail, checklist] = await Promise.all([api<{ job: Job }>(`jobs/${a.vacancy_id}`), api<{ timeline: ApplicationEvent[] }>(`applications/${a.id}`), api<DeliveryChecklist>(`applications/${a.id}/deliverables`)]);
-    const panel = el("section", undefined, "application"); panel.append(el("h2", job.title), el("p", job.company ?? "Empresa sin indicar", "muted"), el("p", label(a.stage), "stage"), el("p", `Siguiente paso: ${a.next_action ?? "Sin definir"}. Fecha: ${displayTime(a.due_at)}`));
+    const panel = el("section", undefined, "application");
+    const identity = el("div"), header = el("header", undefined, "application-header"), nextStep = el("div", undefined, "next-step");
+    identity.append(el("h2", job.title), el("p", job.company ?? "Empresa sin indicar", "muted"));
+    header.append(identity, el("p", label(a.stage), "stage"));
+    nextStep.append(el("p", "Siguiente paso", "next-step-title"), el("p", a.next_action ?? "Aún por definir", "next-step-value"));
+    if (a.due_at) nextStep.append(el("p", displayTime(a.due_at), "muted"));
+    panel.append(header, nextStep);
     const contents = el("div");
     const summaryNodes = Array.from(panel.childNodes);
     const timeline = el("ol"); for (const e of detail.timeline) timeline.append(el("li", `${displayTime(e.occurred_at)} · ${label(e.type)}: ${e.notes}`)); panel.append(disclosure("Historial", timeline));
@@ -610,7 +640,9 @@ async function applications(page = 0) {
     panel.append(deliveryView(a, checklist));
     if (p) panel.append(await documentView(p, job, a));
     const next = form("Siguiente paso", "Guardar siguiente paso", async d => { const due = String(d.get("due_at") ?? ""); await api(`applications/${a.id}/events`, { type: "next_action", key: crypto.randomUUID(), notes: String(d.get("notes")), ...(due ? { due_at: new Date(due).toISOString() } : {}) }); await applications(); status.textContent = "Siguiente paso guardado."; });
-    field(next, "notes", "Qué harás después", "text", true, a.next_action ?? ""); field(next, "due_at", "Fecha y hora local", "datetime-local"); panel.append(next);
+    const nextNotes = field(next, "notes", "Qué harás después", "text", true, a.next_action ?? "");
+    field(next, "due_at", "Fecha y hora local", "datetime-local");
+    panel.append(next);
     const eventForm = form("Registrar avance", "Guardar avance", async d => { const occurred = String(d.get("occurred_at") ?? ""); await api(`applications/${a.id}/events`, { type: String(d.get("type")), key: crypto.randomUUID(), notes: String(d.get("notes")), ...(occurred ? { occurred_at: new Date(occurred).toISOString() } : {}) }); await applications(); status.textContent = "Avance registrado."; });
     select(eventForm, "type", "Tipo de avance", ["note", "ready_for_review", "ready_to_submit", "reply", "interview", "interview_round", "offer", "rejected", "withdrawn", "closed_without_submission"].map(s => [s, label(s)]));
     field(eventForm, "notes", "Motivo o detalle", "textarea", true); field(eventForm, "occurred_at", "Cuándo ocurrió (obligatorio para resultados)", "datetime-local"); panel.append(disclosure("Registrar un avance o resultado", eventForm));
@@ -620,7 +652,14 @@ async function applications(page = 0) {
       field(sent, "occurred_at", "Fecha y hora del envío", "datetime-local", true); field(sent, "notes", "Método y referencia del envío", "textarea", true); checkbox(sent, "completed", "Confirmo que completé el envío al empleador.", true); panel.append(disclosure("Ya completé el envío", sent));
     }
     for (const child of Array.from(panel.childNodes)) if (!summaryNodes.includes(child)) contents.append(child);
-    panel.append(disclosure("Documentos, historial y avances", contents)); root.append(panel);
+    const more = disclosure("Documentos, historial y avances", contents);
+    const editStep = button(a.next_action ? "Editar siguiente paso" : "Definir siguiente paso", () => {
+      more.open = true;
+      nextNotes.focus();
+    });
+    editStep.className = "primary";
+    nextStep.append(editStep);
+    panel.append(more); root.append(panel);
   }
   if (page > 0) root.append(button("Página anterior de postulaciones", () => applications(page - 1)));
   if (total > (page + 1) * 100) root.append(button("Siguiente página de postulaciones", () => applications(page + 1)));
@@ -679,11 +718,15 @@ async function tools() {
 }
 
 async function search() {
+  const boardShortcut = button("Empresas vigiladas", () => document.getElementById("watched-title")?.focus());
+  boardShortcut.className = "board-shortcut";
   const [sourceStatus, watched] = await Promise.all([
     api<{ admitted: (Record<string, any> & { id: string; name?: string; state?: string; mode?: string; reviewed_at?: string; policy_url?: string; attribution?: string; schedulable?: boolean; user_action_required?: boolean; blocked_pending_review?: { reason?: string } | null; last_snapshot?: { fetched_at?: string } | null })[]; disabled: { id: string; reason?: string }[] }>("sources"),
-    watchedBoardsView(),
+    watchedBoardsView(unread => { boardShortcut.textContent = unread ? `Empresas vigiladas (${unread} sin leer)` : "Empresas vigiladas"; }),
   ]);
-  root.replaceChildren(watched, el("p", "Busca en feeds públicos admitidos o selecciona LinkedIn/Indeed como fuentes condicionales. Se conserva la caché y se respetan los límites de cada fuente; los resultados necesitan revisión antes de recomendarse."));
+  const searchIntro = el("div", undefined, "search-intro");
+  searchIntro.append(el("p", "Consulta fuentes públicas y revisa las ofertas antes de guardarlas.", "muted"), boardShortcut);
+  root.replaceChildren(searchIntro);
   const output = el("div"), f = form("Buscar oportunidades públicas", "Buscar oportunidades", async data => {
     output.replaceChildren(el("p", "Consultando las fuentes elegidas…"));
     const run = await api<SearchRun>("search-runs", { ...searchCriteria(data), opt_in: data.has("opt_in") });
@@ -703,7 +746,7 @@ async function search() {
   checkbox(f, "include_details", "Cargar detalle de los primeros resultados (usa peticiones adicionales limitadas).");
   checkbox(f, "opt_in", "Confirmo el uso experimental de fuentes condicionales en páginas públicas, de bajo volumen y sin cuenta, cookies ni envío de postulaciones.");
   organizeSearchForm(f);
-  root.append(f, output, await scheduleView());
+  root.append(f, output, watched, await scheduleView());
   const save = button("Guardar estos criterios", async () => {
     const data = new FormData(f), name = String(data.get("preset_name") ?? "").trim();
     if (!name) throw new Error("Abre «Opciones avanzadas» y escribe un nombre para estos criterios.");
@@ -747,10 +790,12 @@ function boardResult(result: BoardResult) {
   return `${messages[result.status]}${result.next_allowed_at ? ` Próximo intento permitido: ${displayTime(result.next_allowed_at)} (Bogotá).` : ""}`;
 }
 
-async function watchedBoardsView() {
+async function watchedBoardsView(onUnread: (count: number) => void) {
   const section = el("section", undefined, "watched-boards"), boards = el("div"), inbox = el("div"), feedback = el("p");
   feedback.setAttribute("role", "status");
   const heading = el("h2", "Empresas vigiladas");
+  heading.id = "watched-title";
+  heading.tabIndex = -1;
   const fail = (error: unknown) => { feedback.textContent = error instanceof Error ? error.message : "No se pudo completar la acción."; };
   const add = form("Seguir un tablero de Ashby", "Seguir tablero", async data => {
     feedback.textContent = "Guardando el tablero…";
@@ -771,6 +816,7 @@ async function watchedBoardsView() {
   async function renderAlerts() {
     const alerts = await api<(JobAlert & { title: string; company: string | null })[]>("job-alerts");
     const unread = alerts.filter(alert => !alert.read_at).length, list = el("ul");
+    onUnread(unread);
     inbox.replaceChildren(el("h3", `Avisos locales (${unread} sin leer)`));
     if (!alerts.length) inbox.append(el("p", "Todavía no hay avisos. La primera lectura de cada tablero solo establece el inventario.", "muted"));
     for (const alert of alerts) {
@@ -817,7 +863,7 @@ async function watchedBoardsView() {
     await renderAlerts();
   }
 
-  section.append(heading, el("p", "Sigue hasta 20 tableros públicos de Ashby. Los avisos aparecen aquí cuando hay un cargo nuevo que coincide con tus términos y la fuente indica que admite Colombia. Si la ubicación es ambigua, la oferta queda en Vacantes para revisar."),
+  section.append(heading, el("p", "Sigue hasta 20 tableros públicos de Ashby. Recibirás avisos de cargos que coincidan con tus términos y admitan Colombia. Si la ubicación no está clara, puedes revisar la oferta en Vacantes.", "muted"),
     disclosure("Añadir tablero de Ashby", add), feedback, inbox, boards);
   await render();
   return section;
