@@ -150,7 +150,20 @@ En **Ajustes del tablero** puedes activar la revisión cada hora o pausar el tab
 
 ### Programación local
 
-La programación está desactivada inicialmente. Abre **Programar búsquedas locales**, escribe términos, elige 6, 12 o 24 horas, selecciona fuentes, marca la activación y guarda. El PC y la aplicación deben permanecer encendidos. No se instala un servicio de Windows. Los intervalos perdidos se agrupan en una sola consulta posterior y no generan una ráfaga. Puedes desactivar la frecuencia guardada desde la misma pantalla.
+En **Buscar → Programar búsquedas locales**, escribe los términos, elige las fuentes y una frecuencia de 6, 12 o 24 horas. Marca **Activar esta búsqueda periódica** y guarda. Puedes pausarla desde la misma pantalla. Mientras el servidor local está abierto, atiende las búsquedas activadas aunque cierres la pestaña.
+
+Para que la búsqueda también funcione con el servidor cerrado, abre PowerShell en la carpeta del repositorio con Bun en el PATH. Revisa la tarea y, si quieres activarla para tu cuenta de Windows, instálala:
+
+```powershell
+.\tools\jobsearch-task.ps1 -Action Preview
+.\tools\jobsearch-task.ps1 -Action Install
+```
+
+La tarea usa la carpeta de datos de la app. Si usas otra, especifica su ruta absoluta con `-DataDir` al instalarla. Windows comprueba si hay búsquedas pendientes al iniciar sesión y cada 15 minutos mientras el equipo está encendido y tu sesión está iniciada. Cada búsqueda vencida se ejecuta una vez, aunque haya perdido varios intervalos. También se revisa el siguiente tablero de empresa con seguimiento automático pendiente. Se mantienen los límites de cada fuente.
+
+Para consultar la última ejecución o quitar la tarea, usa `-Action Status` o `-Action Remove`. Quitarla conserva tus búsquedas guardadas. Si mueves Bun, el repositorio o la carpeta de datos, quita la tarea e instálala con las rutas nuevas.
+
+En **Hoy → Resumen diario** verás las vacantes abiertas guardadas por primera vez desde la medianoche de Bogotá, los cierres conocidos en los próximos siete días y los siguientes pasos vencidos de tus postulaciones activas. Puedes desplegar cada grupo y abrir la vacante. La última consulta de cada fuente indica si devolvió resultados, usó caché, quedó en pausa o falló. También se indica si aún no hubo consultas.
 
 ## 9. Postulaciones
 

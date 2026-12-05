@@ -8,6 +8,7 @@ import type { SourceImportPreview } from "../services/source-imports";
 import type { Evaluation, RequirementInventory } from "../domain/matching";
 import type { SearchRun } from "../services/search";
 import type { Schedule } from "../services/schedules";
+import type { DailyDigest } from "../services/daily-digest";
 import type { HiringContactResult } from "../services/hiring-contacts";
 import type { TodayItem } from "../services/today";
 import type { BoardResult, JobAlert, WatchedBoard } from "../services/watched-boards";
@@ -949,8 +950,9 @@ function searchCriteria(data: FormData) {
     page: Number(data.get("page") || 1), limit: Number(data.get("limit") || 20), include_details: data.has("include_details"),
   };
 }
+const searchStatusLabels: Record<string, string> = { success: "Consulta completada", success_empty: "Consulta correcta, sin resultados para estos términos", partial: "Consulta parcial", failed: "La consulta no se completó", blocked: "Acceso bloqueado", requires_user_action: "Requiere importación o autorización", deferred_quota: "En espera por límite o pausa de la fuente", canceled: "Consulta cancelada", interrupted: "Interrumpida al cerrar el servicio", cached: "Copia local reutilizada" };
 function renderRun(output: HTMLElement, run: SearchRun) {
-  const names: Record<string, string> = { success: "Consulta completada", success_empty: "Consulta correcta, sin resultados para estos términos", partial: "Consulta parcial", failed: "La consulta no se completó", blocked: "Acceso bloqueado", requires_user_action: "Requiere importación o autorización", deferred_quota: "En espera por límite o pausa de la fuente", canceled: "Consulta cancelada", interrupted: "Interrumpida al cerrar el servicio" };
+  const names = searchStatusLabels;
   output.replaceChildren(el("h3", names[run.status] ?? run.status), el("p", displayTime(run.started_at)));
   for (const s of run.sources) output.append(el("p", `${s.source}: ${names[s.status] ?? s.status}. Resultados: ${s.count}. ${s.from_cache ? "Desde caché." : ""} ${s.fetched_at ? `Observados: ${displayTime(s.fetched_at)}.` : ""} ${s.next_allowed_at ? `Próxima consulta permitida: ${displayTime(s.next_allowed_at)}.` : ""} ${s.code ?? ""}`));
   if (run.matches?.length) {
@@ -1039,8 +1041,8 @@ async function scheduleView() {
   field(scheduler, "keywords", "Términos de la búsqueda periódica", "text", true, "backend");
   select(scheduler, "frequency", "Frecuencia que eliges", [["", "Elige una frecuencia"], ["6", "Cada 6 horas"], ["12", "Cada 12 horas"], ["24", "Cada 24 horas"]]).required = true;
   for (const source of sourceStatus.admitted.filter(source => source.schedulable !== false)) { const cb = checkbox(scheduler, "source", source.name ?? source.id); cb.value = source.id; cb.checked = true; }
-  checkbox(scheduler, "enabled", "Activar esta búsqueda periódica mientras el PC y la aplicación estén encendidos.");
-  panel.append(disclosure("Programar búsquedas locales (desactivado inicialmente)", el("p", "No se instala un servicio ni una tarea de Windows. Al volver a iniciar, los intervalos perdidos se agrupan en una sola consulta permitida."), scheduler));
+  checkbox(scheduler, "enabled", "Activar esta búsqueda periódica.");
+  panel.append(disclosure("Programar búsquedas locales (desactivado inicialmente)", el("p", "Para buscar también con la aplicación cerrada, instala la tarea opcional de Windows según la sección «Programación local» del manual. Al reanudar, los intervalos perdidos se agrupan en una consulta por búsqueda."), scheduler));
   for (const s of await api<Schedule[]>("schedules")) {
     const row = el("section"); row.append(el("p", `${s.enabled ? "Activada" : "Desactivada"}: cada ${s.frequency_hours} horas, ${s.keywords.join(", ")}. Próxima: ${displayTime(s.next_due_at)}. Intervalos perdidos: ${s.missed_intervals}. Último resultado: ${s.last_outcome ?? "Sin ejecutar"}.`),
       button(s.enabled ? "Desactivar búsqueda periódica" : "Activar frecuencia guardada", async () => { await api("schedules", { ...s, enabled: !s.enabled }); await search(); status.textContent = "Estado de programación actualizado."; })); panel.append(row);
@@ -1073,10 +1075,39 @@ async function outcomeView() {
   }
   await render(14);
 }
+function digestPanel(digest: DailyDigest) {
+  const panel = el("section");
+  panel.append(el("h2", "Resumen diario"), el("p", digest.day + " · Hora de Bogotá", "muted"));
+  const groups = [
+    ["Vacantes nuevas guardadas hoy", digest.newJobs],
+    ["Cierres en los próximos 7 días", digest.closing],
+    ["Seguimientos vencidos", digest.overdue],
+  ] as const;
+  for (const [caption, jobs] of groups) {
+    if (!jobs.length) { panel.append(el("p", caption + " (0)")); continue; }
+    const list = el("ul");
+    for (const job of jobs) {
+      const row = el("li");
+      row.append(button(job.title, async () => { await show("jobs"); await jobDetail(job.id); }),
+        el("span", " · " + ("action" in job ? job.action + " · " : "") + displayTime(job.at)));
+      list.append(row);
+    }
+    panel.append(disclosure(caption + " (" + jobs.length + ")", list));
+  }
+  panel.append(el("h3", "Última consulta de cada fuente hoy"));
+  if (digest.running) panel.append(el("p", "Búsqueda en curso."));
+  if (digest.interrupted) panel.append(el("p", "Búsquedas interrumpidas hoy: " + digest.interrupted));
+  if (!digest.sources.length) panel.append(el("p", "Aún no hay resultados de consultas de fuentes hoy."));
+  for (const source of digest.sources) {
+    panel.append(el("p", source.source + " · " + (searchStatusLabels[source.status] ?? source.status) +
+      (source.cached && source.status !== "cached" ? " (caché)" : "") + " · " + displayTime(source.at)));
+  }
+  return panel;
+}
 async function today() {
-  const { items } = await api<{ items: TodayItem[] }>("today");
+  const { items, digest } = await api<{ items: TodayItem[]; digest: DailyDigest }>("today");
   if (root.dataset.view !== "today") return;
-  root.replaceChildren();
+  root.replaceChildren(digestPanel(digest));
   if (!items.length) {
     root.append(el("h2", "Sin oportunidades pendientes"), el("p", "Busca o guarda una vacante para revisarla aquí."),
       button("Buscar oportunidades", () => show("search")), button("Ver vacantes", () => show("jobs")));

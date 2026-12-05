@@ -41,6 +41,8 @@ export class Schedules {
     for (const queued of this.list()) {
       const s = this.store.get<Schedule>("schedule", queued.id);
       if (this.stopping || !s?.enabled || Date.parse(s.next_due_at) > this.clock()) continue;
+      // Leave the due time intact so the next tick can catch up after a manual search.
+      if (this.search.isBusy) return;
       const interval = s.frequency_hours * 3_600_000, time = this.clock();
       s.missed_intervals += Math.max(0, Math.floor((time - Date.parse(s.next_due_at)) / interval));
       s.next_due_at = new Date(time + interval).toISOString(); s.last_outcome = "running";

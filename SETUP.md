@@ -79,9 +79,10 @@ We Work Remotely are admitted feeds. LinkedIn and Indeed are conditional
 public-page adapters that require a location and explicit low-volume,
 no-account opt-in; other conditional and manual-only sources expose their
 policy state and require an import or explicit authorization. The schedule is
-initially off; choose 6, 12 or 24 hours and enable it explicitly. The PC and app
-must remain running; no OS service is installed. Missed intervals coalesce instead
-of producing a burst of requests.
+initially off; choose 6, 12 or 24 hours and enable it explicitly. The local
+server checks due searches while running. On Windows you can install the optional
+per-user task to collect while the server is closed. See [Programación local](MANUAL_USUARIO.md#programación-local)
+for installation, status and removal. Missed intervals coalesce per search.
 
 **Mercado** muestra tendencias y las ofertas que respaldan sus conteos. En
 **Configurar búsquedas y actualización diaria** puedes habilitar las consultas de

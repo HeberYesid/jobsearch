@@ -10,6 +10,7 @@ import type { Workspace } from "./workspace";
 
 const interval = ashbyBoardPolicy.board_cooldown_ms;
 export type BoardResult = {
+  checked_at?: string;
   status: "success" | "cached" | "failed" | "blocked" | "deferred_quota" | "canceled" | "requires_user_action";
   count: number | null; new_alerts: number; code: string | null; next_allowed_at: string | null;
 };
@@ -102,7 +103,7 @@ export class WatchedBoards {
     const now = this.clock(), due = Date.parse(board.next_due_at ?? "");
     const allowed = retry ? Date.parse(retry) : this.search.boardNextAllowed(board.slug);
     const nextDue = allowed > now ? allowed : (status === "cached" && Number.isFinite(due) && due > now ? due : now + interval);
-    const result: BoardResult = { status, code, count: ["success", "cached"].includes(status) ? board.count : null, new_alerts,
+    const result: BoardResult = { status, code, checked_at: new Date(now).toISOString(), count: ["success", "cached"].includes(status) ? board.count : null, new_alerts,
       next_allowed_at: allowed > now && !["blocked", "canceled"].includes(status) ? new Date(allowed).toISOString() : null };
     this.w.store.update("watched_board", { ...board, last_result: result,
       next_due_at: board.automatic ? new Date(status === "blocked" ? now + 86_400_000 : nextDue).toISOString() : null });

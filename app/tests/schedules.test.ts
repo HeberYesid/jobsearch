@@ -7,6 +7,28 @@ import { Workspace } from "../src/services/workspace";
 import { SearchCoordinator } from "../src/services/search";
 import { Schedules } from "../src/services/schedules";
 
+test("una búsqueda manual en curso deja el intervalo pendiente para el siguiente intento", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "jobsearch-schedule-busy-")), store = new Store(directory);
+  let time = Date.now(), release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const search = new SearchCoordinator(new Workspace(store), { clock: () => time, fetch: async () => {
+    await gate; return Response.json({ jobs: [] });
+  } });
+  const scheduler = new Schedules(store, search, () => time);
+  try {
+    const schedule = scheduler.save({ sources: ["remotive"], keywords: ["java"], frequency_hours: 6, enabled: true });
+    time += 7 * 3_600_000;
+    const manual = search.run({ sources: ["remotive"], keywords: ["backend"] });
+    await scheduler.tick();
+    expect(scheduler.list()[0]?.next_due_at).toBe(schedule.next_due_at);
+    release(); await manual;
+    await scheduler.tick();
+    expect(scheduler.list()[0]?.last_outcome).toBe("success_empty");
+    expect(store.list("search_run")).toHaveLength(2);
+    expect(store.list("http_attempt")).toHaveLength(1);
+  } finally { release(); await scheduler.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("a queued due schedule can be disabled while another schedule is collecting", async () => {
   const directory = mkdtempSync(join(tmpdir(), "jobsearch-schedule-queue-")), store = new Store(directory);
   let time = Date.parse("2026-11-10T00:00:00Z"), entered!: () => void, release!: () => void;

@@ -54,10 +54,15 @@ test("Hoy muestra pendientes y abre la vacante seleccionada", async ({ page }) =
   const today = page.getByRole("button", { name: "Hoy", exact: true });
   await today.click();
   await expect(page.getByRole("heading", { name: "Sin oportunidades pendientes" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Resumen diario" })).toBeVisible();
+  await expect(page.getByText("Aún no hay resultados de consultas de fuentes hoy.")).toBeVisible();
   await page.getByRole("button", { name: "Ver vacantes", exact: true }).click();
   await saveVacancy(page, "Backend de prueba", "Se requiere Java.");
   await today.click();
   const card = page.getByRole("article").filter({ hasText: "Backend de prueba" });
+  const newJobs = page.locator("details").filter({ has: page.getByText("Vacantes nuevas guardadas hoy (1)", { exact: true }) });
+  await newJobs.locator("summary").click();
+  await expect(newJobs.getByRole("button", { name: "Backend de prueba" })).toBeVisible();
   await expect(card.getByText("Por verificar", { exact: true })).toBeVisible();
   await expect(card.getByText("Cierre sin fecha publicada.")).toBeVisible();
   await card.getByRole("button", { name: "Revisar vacante" }).click();

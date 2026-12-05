@@ -139,6 +139,19 @@ export class Store {
       this.db.exec("PRAGMA foreign_keys=ON; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;");
     }
   }
+  dailyJobFacts() {
+    type Row = Pick<Job, "id" | "title" | "canonical_id" | "expires_at" | "verification"> & { saved_at: string };
+    return this.db.query<Row, []>(`SELECT id, created_at AS saved_at, json_extract(payload,'$.title') AS title,
+      json_extract(payload,'$.canonical_id') AS canonical_id, json_extract(payload,'$.expires_at') AS expires_at,
+      json_extract(payload,'$.verification') AS verification FROM records WHERE kind='job' ORDER BY created_at DESC, id`).all();
+  }
+  dailySearchActivity(since: string, until: string) {
+    type Row = { at: string; status: string; sources_json: string };
+    return this.db.query<Row, [string, string]>(`SELECT
+      coalesce(json_extract(payload,'$.finished_at'),json_extract(payload,'$.started_at')) AS at,
+      json_extract(payload,'$.status') AS status, json_extract(payload,'$.sources') AS sources_json
+      FROM records WHERE kind='search_run' AND at BETWEEN ? AND ? ORDER BY at, rowid`).all(since, until);
+  }
   marketJobLinks(): MarketJobLink[] {
     return this.db.query<MarketJobLink, []>(`SELECT id, json_extract(payload, '$.canonical_id') AS canonical_id
       FROM records WHERE kind='job' ORDER BY rowid`).all();
