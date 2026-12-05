@@ -1,4 +1,5 @@
 /** Loopback client only: it never opens SQLite or instantiates services. */
+import { automaticFeedIds } from "./acquisition/registry";
 import { parseSearchRequest, type SearchRequest } from "./services/search-contract";
 
 export type OutputFormat = "json" | "table" | "plain";
@@ -66,7 +67,7 @@ function searchBody(parsed: Parsed): SearchRequest | Pick<SearchRequest, "preset
   const queries = [
     ...(parsed.flags.query === undefined ? [] : String(parsed.flags.query).split(",")), ...parsed.positionals,
   ].map(value => value.trim()).filter(Boolean);
-  const sources = (source ?? "remotive,remoteok").split(",").map(value => value.trim()).filter(Boolean);
+  const sources = source === undefined ? automaticFeedIds : source.split(",").map(value => value.trim()).filter(Boolean);
   if (!queries.length) throw new CliError("BAD_ARG", "search requiere --query o una palabra clave.");
   try {
     return parseSearchRequest({

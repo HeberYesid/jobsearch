@@ -290,7 +290,7 @@ async function jobDetail(jobId: string) {
     status.textContent = application.stage === "preparing" ? "Preparación registrada. El envío sigue pendiente." : `Abriste una postulación existente. Estado: ${label(application.stage)}.`;
   }); prepare.className = "primary";
   actions.append(prepare);
-  if (job.url) actions.append(anchor(job.url, "Publicación original"));
+  if (job.url) actions.append(anchor(job.url, job.source === "getonboard" ? "Ver oferta y postular en Get on Board" : "Publicación original"));
   if (job.apply_url && job.apply_url !== job.url) actions.append(anchor(job.apply_url, "Abrir formulario de postulación"));
   const reading = el("section", undefined, "job-publication");
   const publication = el("div", undefined, "job-publication-text");

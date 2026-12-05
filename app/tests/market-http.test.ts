@@ -19,6 +19,7 @@ test("Mercado: la carga manual, el ranking y las frases cuentan las mismas ofert
     if (url.includes("remotive.com")) return Response.json({ jobs });
     if (url.includes("remoteok.com")) return Response.json([{ legal: "Fixture" }]);
     if (url.includes("weworkremotely.com")) return new Response("<rss><channel></channel></rss>");
+    if (url.includes("getonbrd.com")) return new Response("<source><publisher>Get on Board</publisher></source>");
     throw new Error("Fuente inesperada en el test");
   };
   let app = startServer({ dataDir: directory, port: 0, sourceTransport });

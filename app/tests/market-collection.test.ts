@@ -102,13 +102,13 @@ test("reutiliza adquisición y caché, incorpora más de mil ofertas y conserva 
     const first = await market.refresh({ search_id: backend, opt_in: true });
     expect(first).toMatchObject({ status: "partial", sources: expect.arrayContaining([{ source: "remotive", status: "success", count: 1_023, from_cache: false, fetched_at: now, code: null, next_allowed_at: null }]), groups: [{ search_id: backend, count: 1_021 }] });
     const cached = await market.refresh({ search_id: backend, opt_in: true });
-    expect(cached).toMatchObject({ status: "partial", sources: [expect.objectContaining({ from_cache: true }), expect.anything(), expect.anything()], groups: [{ count: 1_021 }] });
-    expect(attempts()).toBe(3);
+    expect(cached).toMatchObject({ status: "partial", sources: expect.arrayContaining([expect.objectContaining({ source: "remotive", from_cache: true })]), groups: [{ count: 1_021 }] });
+    expect(attempts()).toBe(4);
     expect(store.counts()).toMatchObject({ job: 1_021, observation: 1_021 });
     expect(market.memberships()).toHaveLength(1_021);
     const shared = await search.run({ sources: ["remotive"], keywords: ["nonmatching"] });
     expect(shared.sources).toMatchObject([{ from_cache: true }]);
-    expect(attempts()).toBe(3);
+    expect(attempts()).toBe(4);
   }, async () => Response.json({ jobs: records }));
 }, 30_000);
 
@@ -143,10 +143,11 @@ test("al iniciar con configuración diaria persistida procesa lo pendiente con l
       reopened.market.start();
       const automatic = await tick.mock.results[0]?.value;
       expect(automatic).toMatchObject({ trigger: "daily", network_enabled: true });
-      expect(attempts()).toBe(3);
+      expect(attempts()).toBe(4);
     } finally { tick.mockRestore(); }
   }, async url => url.includes("remotive.com") ? Response.json({ jobs: [] }) :
-    url.includes("remoteok.com") ? Response.json([{ legal: "Synthetic" }]) : new Response("<rss><channel /></rss>"));
+    url.includes("remoteok.com") ? Response.json([{ legal: "Synthetic" }]) :
+    url.includes("getonbrd.com") ? new Response("<source><publisher>Get on Board</publisher></source>") : new Response("<rss><channel /></rss>"));
 });
 
 test("recupera datos históricos para el grupo inicial y las nuevas versiones empiezan al crearse", async () => {
@@ -159,14 +160,14 @@ test("recupera datos históricos para el grupo inicial y las nuevas versiones em
     advance(utcDay);
     try {
       const initial = await market.refresh({ search_id: backend });
-      expect(scan).toHaveBeenLastCalledWith(now, ["remotive", "remoteok", "weworkremotely"]);
+      expect(scan).toHaveBeenLastCalledWith(now, ["remotive", "remoteok", "weworkremotely", "getonboard"]);
       expect(initial.groups).toMatchObject([{ count: 2, older_count: 1, in_window_count: 1 }]);
       const revised = market.save({ searches: [{ id: backend, keywords: ["python"] }] }).searches.find(search => search.previous_search_id === backend)!;
       expect(market.memberships()).toContainEqual({ search_id: backend, job_id: previous.id });
       const rerun = await market.refresh({ search_id: revised.id });
-      expect(scan).toHaveBeenLastCalledWith("2026-12-01T14:00:00.000Z", ["remotive", "remoteok", "weworkremotely"]);
+      expect(scan).toHaveBeenLastCalledWith("2026-12-01T14:00:00.000Z", ["remotive", "remoteok", "weworkremotely", "getonboard"]);
       expect(rerun.groups).toMatchObject([{ count: 0 }]);
-      expect(attempts()).toBe(3);
+      expect(attempts()).toBe(4);
       const repeated = w.captureJob({ title: "Junior Python Developer", text: "Develop Python services.", language: "en", location: "Colombia",
         url: sourceRecord(1).url }, { source: "remotive", recordId: sourceRecord(1).id, fetchedAt: "2026-12-01T14:00:00.000Z" });
       expect((await market.refresh({ search_id: revised.id })).groups).toMatchObject([{ count: 0 }]);

@@ -1,5 +1,5 @@
 import { AppError, array, choice, hash, id, identifier, object, safeUrl, text } from "../contracts";
-import { sources, type SourceId } from "../acquisition/registry";
+import { automaticFeedIds as feedSources, sources, type SourceId } from "../acquisition/registry";
 import type { SourceSnapshot } from "../acquisition/http";
 import { canonicalUrl, type Job, type Observation } from "../domain/jobs";
 import type { RecordValue } from "../storage/database";
@@ -9,7 +9,6 @@ import type { Workspace } from "./workspace";
 
 const seniorityLevels = ["junior", "internship", "mid", "senior"] as const;
 const workModes = ["onsite", "hybrid", "remote"] as const;
-const feedSources = Object.values(sources).filter(source => source.enabled && source.state === "admitted" && ["public_api", "rss"].includes(source.mode)).map(source => source.id);
 const remoteFeeds = new Set<string>(["remoteok", "remotive", "weworkremotely"]);
 const backendKeywords = ["backend", "back end"];
 const webKeywords = ["fullstack", "full stack", "frontend", "front end", "desarrollador web", "desarrolladora web", "programador web", "programadora web", "web developer", "web development", "web engineer"];

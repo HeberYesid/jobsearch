@@ -9,6 +9,10 @@ export type SourceRun = { source: SourceId; status: string; count: number; from_
 type SearchMatch = { id: string; title: string; company: string | null; change: "new" | "updated" | "unchanged" };
 export type SearchRun = { id: string; status: string; criteria: unknown; started_at: string; finished_at: string | null; sources: SourceRun[]; vacancy_ids: string[]; matches?: SearchMatch[]; [key: string]: unknown };
 
+function searchableText(value: string) {
+  return value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[\s‐‑–—-]+/g, " ").trim();
+}
+
 function comparablePosting(job: Job) {
   return JSON.stringify([job.title, job.company, job.text, job.location, job.salary, job.language,
     job.url, job.apply_url, job.posted_at, job.expires_at, job.location_restrictions, job.timezone_restrictions]);
@@ -188,6 +192,11 @@ export class SearchCoordinator {
     if (request.preset_id && !preset) throw new AppError("PRESET_NOT_FOUND");
     const input = parseSearchRequest(preset ? { ...preset, opt_in: request.opt_in } : request), selected = this.parseSources(input.sources);
     const keywords = input.keywords.map(s => s.toLowerCase());
+    const terms = keywords.map(searchableText).filter(Boolean);
+    const matches = (value: string) => {
+      const haystack = searchableText(value);
+      return terms.some(term => haystack.includes(term));
+    };
     const previous = new Map(this.w.store.list<Job>("job").map(job => [job.id, comparablePosting(job)]));
     const captured = new Map<string, Job>();
     this.running = true;
@@ -202,7 +211,7 @@ export class SearchCoordinator {
           }
           try {
             const portal = await this.runPortal(source, input);
-            const matching = portal.jobs.filter(j => keywords.some(k => `${j.title} ${j.description ?? ""}`.toLowerCase().includes(k)));
+            const matching = portal.jobs.filter(j => matches(`${j.title} ${j.description ?? ""}`));
             const jobs = this.w.store.atomic(() => matching.map(job => this.capturePortalJob(job, portal.fetched_at, String(job.source_snapshot_id ?? id()))));
             for (const job of jobs) captured.set(job.id, job);
             run.sources.push({ source, status: matching.length ? "success" : "success_empty", count: matching.length, from_cache: false, fetched_at: portal.fetched_at, code: null, next_allowed_at: null });
@@ -220,7 +229,7 @@ export class SearchCoordinator {
         }
         try {
           const snapshot = await this.http.snapshot(source);
-          const matching = snapshot.jobs.filter(j => keywords.some(k => `${j.title} ${j.text}`.toLowerCase().includes(k)));
+          const matching = snapshot.jobs.filter(j => matches(`${j.title} ${j.text}`));
           const jobs = this.w.store.atomic(() => matching.map(job => this.w.captureJob({ ...job, text: job.text || job.title, raw_source: job.raw, attribution: job.attribution ?? sources[source].attribution }, { source, recordId: job.source_id, fetchedAt: snapshot.fetched_at, snapshotId: snapshot.source_snapshot_id })));
           for (const job of jobs) captured.set(job.id, job);
           run.sources.push({ source, status: matching.length ? "success" : "success_empty", count: matching.length, from_cache: snapshot.from_cache, fetched_at: snapshot.fetched_at, code: null, next_allowed_at: null });

@@ -1,6 +1,7 @@
 import { AppError, array, object, safeUrl, text } from "../contracts";
 import { toDetail, type RemotiveJob } from "../../../.opencode/skills/remotive-search/cli/src/helpers";
 import { normalizeJob, type RemoteOkRawJob } from "../../../.opencode/skills/remoteok-search/cli/src/helpers";
+import { getOnBoardJobs } from "./getonboard";
 import { sources, type SourceId } from "./registry";
 
 export type SourceJob = {
@@ -102,6 +103,7 @@ function hackerNews(value: unknown): SourceJob[] {
 }
 
 export function normalize(source: SourceId, value: unknown): SourceJob[] {
+  if (source === "getonboard") return getOnBoardJobs(value);
   const policy = sources[source];
   if (typeof value === "string" && (policy.format === "rss" || value.trimStart().startsWith("<"))) {
     return parseFeed(value, policy.max_payload_bytes, policy.max_xml_depth).map(record => ({ source_id: record.id, title: record.title, company: null,

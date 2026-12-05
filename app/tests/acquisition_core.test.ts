@@ -26,9 +26,9 @@ test("rejects XML entities, DTDs, deep nesting, and oversized feeds before parsi
 
 test("source HTTP uses the registered allowlist and records snapshot provenance for feeds", async () => {
   const response = new Response(`<rss><channel><item><guid>1</guid><title>Backend</title><description>APIs</description><link>https://weworkremotely.com/remote-jobs/1</link></item></channel></rss>`, { headers: { "content-type": "application/rss+xml" } });
-  const http = new SourceHttp(store(), async url => { expect(url).toBe("https://weworkremotely.com/remote-jobs/rss.xml"); return response; }, () => Date.parse("2026-11-11T00:00:00Z"));
+  const http = new SourceHttp(store(), async url => { expect(url).toBe("https://weworkremotely.com/remote-jobs.rss"); return response; }, () => Date.parse("2026-11-11T00:00:00Z"));
   const snapshot = await http.snapshot("weworkremotely");
-  expect(snapshot.jobs[0]).toMatchObject({ attribution: "We Work Remotely", discovery_url: "https://weworkremotely.com/remote-jobs/rss.xml" });
+  expect(snapshot.jobs[0]).toMatchObject({ attribution: "We Work Remotely", discovery_url: "https://weworkremotely.com/remote-jobs.rss" });
   expect(snapshot).toMatchObject({ source_snapshot_id: snapshot.id, captured_at: "2026-11-11T00:00:00.000Z" });
 });
 

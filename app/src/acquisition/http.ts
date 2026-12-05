@@ -19,8 +19,10 @@ function nextAttempt(history: Attempt[], time: number, cooldown: number, limit: 
 }
 export class SourceHttp {
   constructor(private store: Store, private transport: Transport = fetch, private clock = Date.now, private stopSignal?: AbortSignal) {}
-  snapshot(source: SourceId, signal?: AbortSignal) {
-    return this.download(source, sources[source], payload => normalize(source, payload), signal);
+  async snapshot(source: SourceId, signal?: AbortSignal) {
+    const current = (jobs: SourceJob[]) => jobs.filter(job => !job.expires_at || Date.parse(job.expires_at) > this.clock());
+    const snapshot = await this.download(source, sources[source], payload => current(normalize(source, payload)), signal);
+    return snapshot.from_cache ? { ...snapshot, jobs: current(snapshot.jobs) } : snapshot;
   }
   boardSnapshot(slug: string) {
     const policy = { ...ashbyBoardPolicy, endpoint: ashbyBoardPolicy.endpoint + encodeURIComponent(slug) };
