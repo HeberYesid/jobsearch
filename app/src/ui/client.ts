@@ -9,6 +9,7 @@ import type { Evaluation, RequirementInventory } from "../domain/matching";
 import type { SearchRun } from "../services/search";
 import type { Schedule } from "../services/schedules";
 import type { HiringContactResult } from "../services/hiring-contacts";
+import type { TodayItem } from "../services/today";
 import type { BoardResult, JobAlert, WatchedBoard } from "../services/watched-boards";
 import type { Artifact } from "../services/documents";
 import type { RenderReport } from "../services/pdf";
@@ -29,6 +30,7 @@ const syncNavigation = () => { moreNavigation.open = !mobileNavigation.matches; 
 mobileNavigation.addEventListener("change", syncNavigation);
 syncNavigation();
 const navPaths: Record<string, string> = {
+  today: "M4 6h16v15H4z M8 3v5 M16 3v5 M4 11h16 M8 15h3",
   jobs: "M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5",
   search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
   market: "M3 20h18 M5 16l5-6 4 3 5-8 M15 5h4v4",
@@ -1071,8 +1073,40 @@ async function outcomeView() {
   }
   await render(14);
 }
+async function today() {
+  const { items } = await api<{ items: TodayItem[] }>("today");
+  if (root.dataset.view !== "today") return;
+  root.replaceChildren();
+  if (!items.length) {
+    root.append(el("h2", "Sin oportunidades pendientes"), el("p", "Busca o guarda una vacante para revisarla aquí."),
+      button("Buscar oportunidades", () => show("search")), button("Ver vacantes", () => show("jobs")));
+    return;
+  }
+  root.append(el("p", "Hasta cinco vacantes guardadas para revisar hoy. Las que cumplen tus requisitos revisados aparecen primero."));
+  for (const item of items) {
+    const card = el("article", undefined, "application");
+    card.append(badge(item.recommended ? "Recomendada" : "Por verificar", item.recommended ? "recommended" : "needs_information"),
+      el("h2", item.title), el("p", item.company ?? "Empresa sin indicar"), el("p", item.reasons.join(" ")));
+    for (const [caption, values, empty] of [
+      ["Requisitos sustentados", item.supported, "Aún sin requisitos sustentados en una evaluación vigente."],
+      ["Por confirmar", item.pending, "Sin pendientes en la revisión actual."],
+    ] as const) {
+      card.append(el("h3", caption));
+      if (values.length) {
+        const list = el("ul");
+        for (const value of values) list.append(el("li", value));
+        card.append(list);
+      } else card.append(el("p", empty));
+    }
+    card.append(el("p", item.deadline ? "Cierre: " + displayTime(item.deadline) + " (Bogotá)." : "Cierre sin fecha publicada."),
+      button("Revisar vacante", async () => { await show("jobs"); await jobDetail(item.id); }));
+    root.append(card);
+  }
+}
+
 async function show(view: string, focusHeading = true) {
   const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); })], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
+  views.today = ["Hoy", today];
   const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;
   document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   pageActions.replaceChildren();

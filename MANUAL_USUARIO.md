@@ -104,6 +104,12 @@ Los contactos se guardan por separado de la evidencia. Solo se insertan en un do
 
 ## 7. Vacantes
 
+### Elegir qué revisar hoy
+
+Abre **Hoy** para ver hasta cinco vacantes guardadas. La bandeja se recalcula al abrirla, sin consultar portales. Prioriza las recomendaciones vigentes, la coincidencia del cargo con tu objetivo, los requisitos sustentados y las habilidades distintas que aparecen en la oferta y en tu perfil aprobado. En caso de empate favorece el cierre más cercano y después la captura más reciente.
+
+Cada ficha muestra el motivo, los requisitos sustentados, lo que falta por confirmar y el cierre si se conoce. «Remoto» por sí solo deja el país por confirmar. **Revisar vacante** abre la publicación y su comparación de requisitos. Las ofertas cerradas, vencidas, vinculadas como duplicado o que ya tienen una postulación se omiten.
+
 ### Guardar una publicación
 
 En **Vacantes**, abre **Guardar una vacante** y completa cargo, empresa si aparece, enlace original, texto completo, idioma, ubicación y salario tal como aparecen. Puedes indicar la fecha original si figura en la fuente. Los campos ausentes quedan desconocidos. La fuente manual conserva el texto original y la fecha de captura.

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Store } from "../src/storage/database";
 import { Workspace } from "../src/services/workspace";
 import { qualityReport } from "../src/services/outcomes";
+import { todayInbox } from "../src/services/today";
 const resources: { store: Store; directory: string }[] = [];
 afterEach(() => { for (const r of resources.splice(0)) { r.store.close(); rmSync(r.directory, { recursive: true, force: true }); } });
 function fixture(conflicted = false) {
@@ -27,6 +28,51 @@ function evaluate(w: Workspace, input: { vacancy_id: string; profile_version: st
   const inventory = w.createRequirementInventory({ ...context, requirements });
   return w.evaluate({ ...context, requirement_inventory_id: inventory.id });
 }
+
+test("Hoy prioriza evidencia vigente y separa país desconocido de restricciones incompatibles", () => {
+  const { w, p, j } = fixture();
+  const save = (title: string, location: string, text = "Java required") => w.captureJob({ title, location, language: "es", text });
+  const good = save("Backend Colombia", "Colombia");
+  const ambiguous = save("Backend remoto", "Remoto");
+  const restricted = save("Backend internacional", "Remoto, solo EE. UU.");
+  const usa = save("Backend US", "Remote - USA");
+  const benefits = save("Backend regional", "Remote - LATAM", "Java required. US-only benefits are listed separately.");
+  const mixed = save("Backend dos países", "Remote", "Applicants must live in the US or Colombia.");
+  const confirmed = evaluate(w, { vacancy_id: good.id, profile_version: p.id, requirements: [requirement()],
+    inventory_reviewed: true, inventory_complete_asserted: true, role_aligned: true });
+  const items = todayInbox(w);
+  expect(items[0]).toMatchObject({ id: good.id, recommended: true, supported: ["Java required"], pending: [] });
+  expect(items.find(item => item.id === ambiguous.id)).toMatchObject({ recommended: false, pending: expect.arrayContaining(["Confirmar el país desde el que se puede trabajar."]) });
+  expect(items.map(item => item.id)).not.toContain(j.id);
+  expect(items.map(item => item.id)).not.toContain(restricted.id);
+  expect(items.map(item => item.id)).not.toContain(usa.id);
+  expect(items.map(item => item.id)).toContain(benefits.id);
+  expect(items.map(item => item.id)).toContain(mixed.id);
+  w.reviewQuality(confirmed.id, { label: "not_relevant", rationale: "Ya decidí descartarla" });
+  expect(todayInbox(w).map(item => item.id)).not.toContain(good.id);
+  w.createProfile({ ...p, source_summary: "Nueva versión del perfil" });
+  expect(todayInbox(w).find(item => item.id === good.id)).toMatchObject({ recommended: false, supported: [] });
+});
+
+test("Hoy devuelve cinco fichas estables y omite duplicados, gestionadas y vencidas antes de ordenar", () => {
+  const { w } = fixture();
+  const add = (title: string, text: string, expires_at?: string) => w.captureJob({ title, text, language: "es", location: "Colombia", expires_at });
+  const repeated = add("Backend repetido", "Java ".repeat(20), "2030-04-05T00:00:00Z");
+  const urgent = add("Backend urgente", "Java", "2030-04-03T00:00:00Z");
+  const expired = add("Backend vencido", "Java", "2030-04-01T00:00:00Z");
+  const alias = add("Backend duplicado", "Java");
+  w.store.update("job", { ...alias, canonical_id: urgent.id });
+  const closed = add("Backend cerrado", "Java");
+  w.store.update("job", { ...closed, verification: "closed_observed" });
+  for (let i = 0; i < 6; i++) add("Diseño " + i, "Diseño");
+  const list = () => todayInbox(w, Date.parse("2030-04-02T00:00:00Z")).map(item => item.id);
+  expect(list()).toHaveLength(5);
+  expect(list().slice(0, 2)).toEqual([urgent.id, repeated.id]);
+  for (const id of [expired.id, alias.id, closed.id]) expect(list()).not.toContain(id);
+  expect(list()).toEqual(list());
+  w.store.insert("application", { id: "linked-application", vacancy_id: alias.id, stage: "submitted" });
+  expect(list()).not.toContain(urgent.id);
+});
 
 test("los años de soporte no acreditan desarrollo y un ámbito sin confirmar queda pendiente", () => {
   const { w, p, j } = fixture();

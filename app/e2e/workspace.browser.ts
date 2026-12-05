@@ -49,6 +49,21 @@ async function saveVacancy(page: Page, title: string, posting: string, source?: 
   await expect(page.locator("#status")).toHaveText("Vacante guardada con su texto original.");
 }
 
+test("Hoy muestra pendientes y abre la vacante seleccionada", async ({ page }) => {
+  await page.goto("/");
+  const today = page.getByRole("button", { name: "Hoy", exact: true });
+  await today.click();
+  await expect(page.getByRole("heading", { name: "Sin oportunidades pendientes" })).toBeVisible();
+  await page.getByRole("button", { name: "Ver vacantes", exact: true }).click();
+  await saveVacancy(page, "Backend de prueba", "Se requiere Java.");
+  await today.click();
+  const card = page.getByRole("article").filter({ hasText: "Backend de prueba" });
+  await expect(card.getByText("Por verificar", { exact: true })).toBeVisible();
+  await expect(card.getByText("Cierre sin fecha publicada.")).toBeVisible();
+  await card.getByRole("button", { name: "Revisar vacante" }).click();
+  await expect(page.locator("#job-detail h2")).toHaveText("Backend de prueba");
+});
+
 test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante", async ({ page }) => {
   const title = "Práctica backend de prueba";
   const quote = "Se requiere Python.";

@@ -19,6 +19,7 @@ import { marketEvidence, marketJobSkills, marketReport } from "../services/marke
 import type { MarketCollection } from "../services/market-collection";
 import type { WatchedBoards } from "../services/watched-boards";
 import { hiringContact } from "../services/hiring-contacts";
+import { todayInbox } from "../services/today";
 
 const pendingRequests = new WeakMap<Store, Map<string, { hash: string; path: string; promise: Promise<unknown> }>>();
 
@@ -53,6 +54,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
   let errorInput: Record<string, unknown> | undefined;
   try {
     if (request.method === "GET") {
+      if (path === "/api/today") return json({ items: todayInbox(w) });
       if (path === "/api/health") return json({ status: "ready", schema_version: 1 });
       if (path === "/api/market/settings") return json(market.settings());
       if (path === "/api/market" || path === "/api/market/evidence") {
