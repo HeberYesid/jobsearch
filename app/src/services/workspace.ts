@@ -247,13 +247,13 @@ export class Workspace {
     if (posted && (!/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(posted) || !Number.isFinite(Date.parse(posted)))) throw new AppError("INVALID_DATE");
     const expiresRaw = text(input.expires_at, "expires_at", true, 40) || null;
     if (expiresRaw && (!/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(expiresRaw) || !Number.isFinite(Date.parse(expiresRaw)))) throw new AppError("INVALID_DATE");
-    const ashby = provenance?.source === "ashby" && input.publication_basis === "latest";
+    const ashby = !!provenance && ["ashby", "kiwi", "katapult", "latamcent"].includes(provenance.source) && input.publication_basis === "latest";
     const expires = expiresRaw ? instant(expiresRaw) : ashby ? existing?.expires_at ?? null : null;
     const verification = ashby && (existing?.verification === "closed_observed" || existing?.verification === "unavailable")
       ? existing.verification : provenance ? "observed_in_source" : "unverified";
     const listField = (value: unknown, name: string) => {
       if (value === undefined || value === null) return [];
-      return array(value, 20).map(item => text(item, name, false, 300));
+      return array(value, provenance?.source === "himalayas" ? 300 : 20).map(item => text(item, name, false, 300));
     };
     const result: Job = {
       id: existing?.id ?? id(), observation_id: id(), identity: existing?.identity ?? identity, title: text(input.title, "title", false, 500),
@@ -270,6 +270,7 @@ export class Workspace {
       timezone_restrictions: listField(input.timezone_restrictions, "timezone_restrictions"),
       attribution: text(input.attribution, "attribution", true, 500) || null,
       ...(provenance ? { source_record_id: provenance.recordId, source_snapshot_id: provenance.snapshotId, fetched_at: provenance.fetchedAt } : {}),
+      ...(provenance && ["himalayas", "caseware", "jeeves"].includes(provenance.source) && input.work_mode ? { work_mode: choice(input.work_mode, ["remote", "hybrid", "onsite"] as const) } : {}),
       ...(ashby ? { publication_basis: "latest" as const,
         work_mode: input.work_mode === undefined ? undefined : choice(input.work_mode, ["remote", "hybrid", "onsite"] as const),
         colombia_eligibility: choice(input.colombia_eligibility, ["compatible", "incompatible", "unknown"] as const) } : {}),

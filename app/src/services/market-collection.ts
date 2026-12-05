@@ -9,7 +9,7 @@ import type { Workspace } from "./workspace";
 
 const seniorityLevels = ["junior", "internship", "mid", "senior"] as const;
 const workModes = ["onsite", "hybrid", "remote"] as const;
-const remoteFeeds = new Set<string>(["remoteok", "remotive", "weworkremotely"]);
+const remoteFeeds = new Set<string>(["remoteok", "remotive", "weworkremotely", "himalayas"]);
 const backendKeywords = ["backend", "back end"];
 const webKeywords = ["fullstack", "full stack", "frontend", "front end", "desarrollador web", "desarrolladora web", "programador web", "programadora web", "web developer", "web development", "web engineer"];
 const internshipKeywords = ["software", "backend", "frontend", "fullstack", "programación", "desarrollo web", "desarrollador", "desarrolladora", "developer", "ingeniería de sistemas", "ingeniería informática", "computer science"];
@@ -282,7 +282,7 @@ export class MarketCollection {
       if (!networkEnabled) run.warnings.push("Red no autorizada para esta ejecución; se usaron ofertas y cachés locales.");
       if (!requested.length) run.warnings.push("No se seleccionaron fuentes automáticas.");
       else run.warnings.push("Los feeds configurados ofrecen instantáneas, sin archivo paginado de tres meses; la cobertura histórica depende de la caché y de las importaciones locales.");
-      if (selected.some(search => search.locations.some(location => location.mode !== "remote"))) run.warnings.push("Los feeds automáticos actuales son remotos; la cobertura presencial e híbrida depende de ofertas locales e importaciones.");
+      if (requested.length && requested.every(source => remoteFeeds.has(source)) && selected.some(search => search.locations.some(location => location.mode !== "remote"))) run.warnings.push("Los feeds automáticos actuales son remotos; la cobertura presencial e híbrida depende de ofertas locales e importaciones.");
       if (signal.aborted) {
         run.status = "interrupted";
         run.warnings.push("La ejecución se interrumpió. Los datos locales ya guardados se conservan.");
@@ -360,6 +360,7 @@ export class MarketCollection {
         const identity = `${snapshot.source}:${job.source_id}`;
         if (seen.has(identity)) continue;
         seen.add(identity);
+        if (job.expires_at && Date.parse(job.expires_at) <= toTime) continue;
         const postedAt = Date.parse(job.posted_at ?? "");
         const windowStart = job.posted_at?.length === 10 ? Date.parse(from.slice(0, 10)) : fromTime;
         if (postedAt < windowStart || postedAt > toTime) continue;
@@ -409,7 +410,7 @@ export class MarketCollection {
         byCanonical.set(key, Number.isFinite(date) ? date : -Infinity);
       }
       for (const job of jobs) {
-        if (remoteFeeds.has(job.source) && !search.sources.some(source => source === job.source)) continue;
+        if (feedSources.some(source => source === job.source) && !search.sources.some(source => source === job.source)) continue;
         const key = canonical(job);
         if (addedAfter && !addedAfter.has(key)) continue;
         const current = metadataByObservation.get(job.observation_id), metadata = current?.metadata;

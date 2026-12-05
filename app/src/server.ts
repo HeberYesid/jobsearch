@@ -35,7 +35,7 @@ export function startServer(options: { dataDir?: string; port?: number; fallback
               return Response.json({ error: { code: "FORBIDDEN_ORIGIN", message: "Acceso local rechazado.", retryable: false } }, { status: 403 });
             }
             // La actualización puede esperar varias fuentes en serie (15 s por fuente).
-            if (request.method === "POST" && url.pathname === "/api/market/refresh") server.timeout(request, 120);
+            if (request.method === "POST" && ["/api/market/refresh", "/api/search-runs"].includes(url.pathname)) server.timeout(request, 255);
             return route(workspace, request, search, schedules, market, boards);
           },
         });

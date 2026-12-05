@@ -1,3 +1,4 @@
+import { developmentKeywords } from "./domain/development-search";
 /** Loopback client only: it never opens SQLite or instantiates services. */
 import { automaticFeedIds } from "./acquisition/registry";
 import { parseSearchRequest, type SearchRequest } from "./services/search-contract";
@@ -68,7 +69,7 @@ function searchBody(parsed: Parsed): SearchRequest | Pick<SearchRequest, "preset
     ...(parsed.flags.query === undefined ? [] : String(parsed.flags.query).split(",")), ...parsed.positionals,
   ].map(value => value.trim()).filter(Boolean);
   const sources = source === undefined ? automaticFeedIds : source.split(",").map(value => value.trim()).filter(Boolean);
-  if (!queries.length) throw new CliError("BAD_ARG", "search requiere --query o una palabra clave.");
+  if (!queries.length && parsed.flags.query === undefined && !parsed.positionals.length) queries.push(...developmentKeywords);
   try {
     return parseSearchRequest({
       sources, keywords: queries,
@@ -100,7 +101,7 @@ async function callServer(path: string, init: RequestInit = {}) {
   const port = Number(process.env.JOBSEARCH_PORT ?? 3210);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new CliError("BAD_ARG", "JOBSEARCH_PORT no es válido.");
   let response: Response;
-  try { response = await fetch(`http://127.0.0.1:${port}${path}`, { ...init, signal: init.signal ?? AbortSignal.timeout(path.includes("search") || path.includes("detail") ? 40_000 : 5_000) }); }
+  try { response = await fetch(`http://127.0.0.1:${port}${path}`, { ...init, signal: init.signal ?? AbortSignal.timeout(path.includes("search") ? 260_000 : path.includes("detail") ? 40_000 : 5_000) }); }
   catch { throw new CliError("LOCAL_SERVICE_UNAVAILABLE", "Inicia el servicio local antes de usar la CLI."); }
   const body = await response.json().catch(() => null);
   if (!response.ok) {

@@ -1,3 +1,4 @@
+import { developmentKeywords } from "../domain/development-search";
 import type { Job, JobDate, JobDates } from "../domain/jobs";
 import type { Application, ApplicationEvent, DeliveryItem } from "../domain/applications";
 import type { Contact, Profile } from "../domain/profile";
@@ -290,7 +291,7 @@ async function jobDetail(jobId: string) {
     status.textContent = application.stage === "preparing" ? "Preparación registrada. El envío sigue pendiente." : `Abriste una postulación existente. Estado: ${label(application.stage)}.`;
   }); prepare.className = "primary";
   actions.append(prepare);
-  if (job.url) actions.append(anchor(job.url, job.source === "getonboard" ? "Ver oferta y postular en Get on Board" : "Publicación original"));
+  if (job.url) actions.append(anchor(job.url, job.source === "getonboard" ? "Ver oferta y postular en Get on Board" : job.source === "himalayas" ? "Ver la publicación en Himalayas" : "Publicación original"));
   if (job.apply_url && job.apply_url !== job.url) actions.append(anchor(job.apply_url, "Abrir formulario de postulación"));
   const reading = el("section", undefined, "job-publication");
   const publication = el("div", undefined, "job-publication-text");
@@ -756,13 +757,14 @@ async function search() {
   ]);
   const searchIntro = el("div", undefined, "search-intro");
   searchIntro.append(el("p", "Consulta fuentes públicas. Las coincidencias se guardan en Vacantes para que puedas revisarlas.", "muted"), boardShortcut);
+  searchIntro.append(anchor("https://www.ycombinator.com/jobs/role/software-engineer", "Explorar el catálogo de ingeniería de Y Combinator"));
   root.replaceChildren(searchIntro);
   const output = el("div"), f = form("Buscar oportunidades públicas", "Buscar oportunidades", async data => {
     output.replaceChildren(el("p", "Consultando las fuentes elegidas…"));
     const run = await api<SearchRun>("search-runs", { ...searchCriteria(data), opt_in: data.has("opt_in") });
     renderRun(output, run); status.textContent = "Consulta terminada. Revisa el resultado de cada fuente.";
   });
-  field(f, "keywords", "Términos de búsqueda, separados por comas", "text", true, "backend");
+  field(f, "keywords", "Términos de búsqueda, separados por comas", "text", true, developmentKeywords.join(", "));
   field(f, "location", "Ubicación (por ejemplo Remote)", "text", false, "Remote");
   field(f, "jobage", "Antigüedad máxima en días (LinkedIn e Indeed)");
   field(f, "jobage_minutes", "Antigüedad máxima en minutos (solo LinkedIn; excluye días)");
@@ -1038,7 +1040,7 @@ async function scheduleView() {
     await api("schedules", { sources: d.getAll("source").map(String), keywords: String(d.get("keywords")).split(",").map(s => s.trim()).filter(Boolean), frequency_hours: Number(d.get("frequency")), enabled: d.has("enabled") });
     await search(); status.textContent = "Programación guardada con la frecuencia y activación elegidas.";
   });
-  field(scheduler, "keywords", "Términos de la búsqueda periódica", "text", true, "backend");
+  field(scheduler, "keywords", "Términos de la búsqueda periódica", "text", true, developmentKeywords.join(", "));
   select(scheduler, "frequency", "Frecuencia que eliges", [["", "Elige una frecuencia"], ["6", "Cada 6 horas"], ["12", "Cada 12 horas"], ["24", "Cada 24 horas"]]).required = true;
   for (const source of sourceStatus.admitted.filter(source => source.schedulable !== false)) { const cb = checkbox(scheduler, "source", source.name ?? source.id); cb.value = source.id; cb.checked = true; }
   checkbox(scheduler, "enabled", "Activar esta búsqueda periódica.");

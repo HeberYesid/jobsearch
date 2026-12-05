@@ -1,6 +1,9 @@
 import { AppError, array, object, safeUrl, text } from "../contracts";
 import { toDetail, type RemotiveJob } from "../../../.opencode/skills/remotive-search/cli/src/helpers";
 import { normalizeJob, type RemoteOkRawJob } from "../../../.opencode/skills/remoteok-search/cli/src/helpers";
+import { ashbyJobs } from "./ashby";
+import { companyJobs, himalayasJobs, ycJobs } from "./technical-feeds";
+import { guardPosting } from "../services/posting-guard";
 import { getOnBoardJobs } from "./getonboard";
 import { sources, type SourceId } from "./registry";
 
@@ -90,9 +93,9 @@ function hackerNews(value: unknown): SourceJob[] {
   if (!Array.isArray(rows)) throw new AppError("MALFORMED_SOURCE_RECORD");
   return rows.slice(0, 10_000).map((value, index) => {
     const r = object(value), sourceId = String(r.id ?? r.comment_id ?? `comment-${index + 1}`);
-    const rawText = typeof r.text === "string" ? stripMarkup(r.text) : typeof r.description === "string" ? stripMarkup(r.description) : "";
+    const rawText = typeof r.text === "string" ? guardPosting(r.text.replace(/&#x2F;/gi, "/").replace(/&#x27;/gi, "'")).cleanedText : typeof r.description === "string" ? stripMarkup(r.description) : "";
     if (!rawText) throw new AppError("MALFORMED_SOURCE_RECORD");
-    const external = [...rawText.matchAll(/https?:\/\/[^\s<>'"]+/gi)].map(m => m[0]!.replace(/[),.;]+$/, "")).find(url => !/news\.ycombinator\.com/i.test(url));
+    const external = rawText.match(/\bapply(?: here| at)?\s*[:\-]?\s*(https?:\/\/[^\s<>'"]+)/i)?.[1]?.replace(/[),.;]+$/, "");
     const commentUrl = `https://news.ycombinator.com/item?id=${encodeURIComponent(sourceId)}`;
     const firstLine = rawText.split(/\n/).map(s => s.trim()).find(Boolean) ?? "Who Is Hiring comment";
     const title = firstLine.length > 160 ? firstLine.slice(0, 157) + "..." : firstLine;
@@ -110,6 +113,12 @@ export function normalize(source: SourceId, value: unknown): SourceJob[] {
       url: record.url, apply_url: null, text: record.description || record.title, location: record.region, salary: null, posted_at: record.posted_at,
       language: "en", raw: record.raw, source_url: record.url, canonical_url: record.url }));
   }
+  if ("provider" in policy) {
+    if (policy.provider === "Ashby") return ashbyJobs(policy.slug, value).map(job => ({ ...job, company: policy.company }));
+    return companyJobs(policy.provider, policy.company, value);
+  }
+  if (source === "himalayas") return himalayasJobs(value);
+  if (source === "yc_startup") return ycJobs(value);
   if (source === "remoteok") return array(value, 10_000).filter((entry, index) => {
     const r = object(entry); if (index === 0 && ("legal" in r || "legal_notice" in r)) return false;
     if (!("position" in r)) throw new AppError("MALFORMED_SOURCE_RECORD"); return true;

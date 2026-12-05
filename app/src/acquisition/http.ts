@@ -1,7 +1,8 @@
-import { AppError, hash, id } from "../contracts";
+import { AppError, array, hash, id, object, text } from "../contracts";
 import { Store } from "../storage/database";
 import { ashbyBoardPolicy, sources, type SourceDefinition, type SourceId } from "./registry";
 import { normalize, type SourceJob } from "./adapters";
+import { latestHiringThread } from "./technical-feeds";
 import { ashbyJobs } from "./ashby";
 export type Transport = (url: string, init?: RequestInit) => Promise<Response>;
 export class SourceError extends AppError {
@@ -47,41 +48,62 @@ export class SourceHttp {
     this.store.insert("http_attempt", attempt);
     let response: Response | undefined;
     try {
-      const endpoint = new URL(policy.endpoint);
-      const allowed = (url: URL) => url.protocol === "https:" && !url.port && !url.username && !url.password && policy.domains.includes(url.hostname);
-      if (!allowed(endpoint)) throw new SourceError("DESTINATION_NOT_ALLOWLISTED", "blocked");
-      const signals = [AbortSignal.timeout(15_000)];
-      if (this.stopSignal) signals.push(this.stopSignal);
-      if (signal) signals.push(signal);
-      response = await this.transport(policy.endpoint, { redirect: "manual", signal: AbortSignal.any(signals), headers: { accept: policy.format === "json" ? "application/json" : "application/rss+xml, application/atom+xml, text/xml", "user-agent": "personal-jobsearch/0.1 (local personal use; source attribution retained)" } });
-      if (this.stopSignal?.aborted || signal?.aborted) throw new SourceError("CANCELED", "canceled");
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get("location");
-        if (location) { try { if (!allowed(new URL(location, endpoint))) throw new SourceError("DESTINATION_REJECTED", "blocked"); } catch (error) { if (error instanceof SourceError) throw error; } }
-        throw new SourceError("REDIRECT_REJECTED", "blocked");
+      const hashes: string[] = [];
+      const read = async (url: string): Promise<unknown> => {
+        const endpoint = new URL(url);
+        const allowed = (url: URL) => url.protocol === "https:" && !url.port && !url.username && !url.password && policy.domains.includes(url.hostname);
+        if (!allowed(endpoint)) throw new SourceError("DESTINATION_NOT_ALLOWLISTED", "blocked");
+        const signals = [AbortSignal.timeout(15_000)];
+        if (this.stopSignal) signals.push(this.stopSignal);
+        if (signal) signals.push(signal);
+        response = await this.transport(url, { redirect: "manual", signal: AbortSignal.any(signals), headers: { accept: policy.format === "json" ? "application/json" : "application/rss+xml, application/atom+xml, text/xml", "user-agent": "personal-jobsearch/0.1 (local personal use; source attribution retained)" } });
+        if (this.stopSignal?.aborted || signal?.aborted) throw new SourceError("CANCELED", "canceled");
+        if (response.status >= 300 && response.status < 400) {
+          const location = response.headers.get("location");
+          if (location) { try { if (!allowed(new URL(location, endpoint))) throw new SourceError("DESTINATION_REJECTED", "blocked"); } catch (error) { if (error instanceof SourceError) throw error; } }
+          throw new SourceError("REDIRECT_REJECTED", "blocked");
+        }
+        if (response.status === 401 || response.status === 403) throw new SourceError("SOURCE_ACCESS_BLOCKED", "blocked");
+        if (response.status === 429) {
+          const retry = response.headers.get("retry-after"), seconds = Number(retry);
+          attempt.next_allowed_at = Math.max(time + policy.cooldown_ms, retry && Number.isFinite(seconds) ? time + seconds * 1000 : Date.parse(retry ?? "") || 0);
+          throw new SourceError("RATE_LIMITED", "deferred_quota", new Date(attempt.next_allowed_at).toISOString());
+        }
+        if (!response.ok) throw new SourceError(`SOURCE_HTTP_${response.status}`, "failed");
+        if (scope !== null && response.status !== 200) throw new SourceError(`SOURCE_HTTP_${response.status}`, "failed");
+        if (response.url && !allowed(new URL(response.url))) throw new SourceError("DESTINATION_REJECTED", "blocked");
+        const reader = response.body?.getReader(); if (!reader) throw new SourceError("EMPTY_RESPONSE", "failed");
+        const chunks: Uint8Array[] = []; let size = 0;
+        while (true) {
+          const chunk = await reader.read(); if (chunk.done) break;
+          size += chunk.value.length; if (size > policy.max_payload_bytes) { await reader.cancel(); throw new SourceError("SOURCE_PAYLOAD_TOO_LARGE", "failed"); } chunks.push(chunk.value);
+        }
+        const body = Buffer.concat(chunks).toString("utf8");
+        hashes.push(hash(body));
+        try { return policy.format === "json" ? JSON.parse(body) : body; } catch { throw new SourceError("MALFORMED_JSON", "failed"); }
+      };
+      let payload = await read(policy.endpoint);
+      if (source === "hackernews") {
+        const thread = latestHiringThread(payload);
+        const story = object(await read(`https://hn.algolia.com/api/v1/items/${thread}`));
+        if (String(story.id) !== thread || story.author !== "whoishiring") throw new SourceError("HIRING_THREAD_UNAVAILABLE", "failed");
+        payload = array(story.children, 2000).map(object).filter(row => row.type === "comment" && String(row.parent_id) === thread && typeof row.text === "string" && row.text.trim())
+          .map(row => ({ id: row.id, time: row.created_at_i, text: row.text }));
+      } else if (source === "himalayas") {
+        // One recent page per role family keeps traffic bounded and covers junior openings.
+        const jobs = new Map<string, unknown>();
+        for (const term of ["engineer", "developer", "intern", "machine learning"]) {
+          const url = new URL(policy.endpoint);
+          url.searchParams.set("q", term);
+          const page = term === "engineer" ? payload : await read(url.href);
+          for (const row of array(object(page).jobs).map(object)) jobs.set(text(row.guid, "guid"), row);
+        }
+        payload = { jobs: [...jobs.values()] };
       }
-      if (response.status === 401 || response.status === 403) throw new SourceError("SOURCE_ACCESS_BLOCKED", "blocked");
-      if (response.status === 429) {
-        const retry = response.headers.get("retry-after"), seconds = Number(retry);
-        attempt.next_allowed_at = Math.max(time + policy.cooldown_ms, retry && Number.isFinite(seconds) ? time + seconds * 1000 : Date.parse(retry ?? "") || 0);
-        throw new SourceError("RATE_LIMITED", "deferred_quota", new Date(attempt.next_allowed_at).toISOString());
-      }
-      if (!response.ok) throw new SourceError(`SOURCE_HTTP_${response.status}`, "failed");
-      if (scope !== null && response.status !== 200) throw new SourceError(`SOURCE_HTTP_${response.status}`, "failed");
-      if (response.url && !allowed(new URL(response.url))) throw new SourceError("DESTINATION_REJECTED", "blocked");
-      const reader = response.body?.getReader(); if (!reader) throw new SourceError("EMPTY_RESPONSE", "failed");
-      const chunks: Uint8Array[] = []; let size = 0;
-      while (true) {
-        const chunk = await reader.read(); if (chunk.done) break;
-        size += chunk.value.length; if (size > policy.max_payload_bytes) { await reader.cancel(); throw new SourceError("SOURCE_PAYLOAD_TOO_LARGE", "failed"); } chunks.push(chunk.value);
-      }
-      const body = Buffer.concat(chunks).toString("utf8");
-      let payload: unknown;
-      try { payload = policy.format === "json" ? JSON.parse(body) : body; } catch { throw new SourceError("MALFORMED_JSON", "failed"); }
       const snapshotId = id(), capturedAt = new Date(time).toISOString();
       if (this.stopSignal?.aborted || signal?.aborted) throw new SourceError("CANCELED", "canceled");
       const jobs = parse(payload).map(job => ({ ...job, discovery_url: policy.endpoint!, attribution: policy.attribution, source_snapshot_id: snapshotId, captured_at: capturedAt }));
-      const entry: SourceSnapshot<S, J> = { id: snapshotId, source_snapshot_id: snapshotId, source, fetched_at: capturedAt, captured_at: capturedAt, jobs, raw_hash: hash(body), discovery_url: policy.endpoint, attribution: policy.attribution, ...(scope === null ? {} : { scope }) };
+      const entry: SourceSnapshot<S, J> = { id: snapshotId, source_snapshot_id: snapshotId, source, fetched_at: capturedAt, captured_at: capturedAt, jobs, raw_hash: hashes.length === 1 ? hashes[0]! : hash(hashes), discovery_url: policy.endpoint, attribution: policy.attribution, ...(scope === null ? {} : { scope }) };
       this.store.insert("source_cache", entry);
       attempt.outcome = "success"; return { ...entry, from_cache: false };
     } catch (error) {

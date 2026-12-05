@@ -20,6 +20,8 @@ export const marketModes = {
 } as const;
 
 const marketSources: Record<string, string> = {
+  kiwi: "Kiwi", latamcent: "LatamCent", katapult: "Katapult Labs", encora: "Encora", aspenview: "AspenView",
+  jeeves: "Jeeves", caseware: "Caseware", himalayas: "Himalayas", hackernews: "Hacker News", yc_startup: "Y Combinator",
   getonboard: "Get on Board",
   remotive: "Remotive",
   remoteok: "Remote OK",
