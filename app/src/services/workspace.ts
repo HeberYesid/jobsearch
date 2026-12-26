@@ -26,10 +26,13 @@ export class Workspace {
   }
   jobDates(ids?: readonly string[]) { return vacancyDates(this.store, ids); }
   jobs(recency?: Recency) {
-    const evaluations = this.store.list<Evaluation>("evaluation");
+    return this.jobPage(0, Infinity, recency).page;
+  }
+  jobPage(offset: number, limit: number, recency?: Recency) {
+    const evaluations = new Map(this.store.list<Evaluation>("evaluation").map(e => [e.vacancy_id, e]));
     const rank = { recommended: 0, needs_information: 1, not_evaluated: 2, stretch: 3, low_fit: 4, blocked: 5 };
     const time = this.clock();
-    let jobs = this.store.list<Job>("job").toReversed();
+    let jobs = this.store.marketJobLinks().reverse();
     if (recency) {
       const dates = this.jobDates(), since = time - recency.hours * 3_600_000;
       jobs = jobs.filter(job => !job.canonical_id).map(job => ({ job, at: recencyTime(dates.get(job.id), recency.mode) }))
@@ -37,12 +40,19 @@ export class Workspace {
         .sort((a, b) => b.at - a.at || a.job.id.localeCompare(b.job.id)).map(({ job }) => job);
     }
     const projected = jobs.map(job => {
-      const latest = evaluations.findLast(e => e.vacancy_id === job.id);
+      const latest = evaluations.get(job.id);
       const current = latest ? this.evaluation(latest.id) : null;
-      const expired = typeof job.expires_at === "string" && Date.parse(job.expires_at) <= time;
-      return { ...job, expired, current_evaluation: current && !current.stale ? { id: current.id, tier: current.tier, coverage: current.coverage } : null };
+      return { ...job, current_evaluation: current && !current.stale ? { id: current.id, tier: current.tier, coverage: current.coverage } : null };
     });
-    return recency ? projected : projected.sort((a, b) => Number(!!a.canonical_id) - Number(!!b.canonical_id) || rank[a.current_evaluation?.tier ?? "not_evaluated"] - rank[b.current_evaluation?.tier ?? "not_evaluated"]);
+    if (!recency) projected.sort((a, b) => Number(!!a.canonical_id) - Number(!!b.canonical_id) || rank[a.current_evaluation?.tier ?? "not_evaluated"] - rank[b.current_evaluation?.tier ?? "not_evaluated"]);
+    const selected = projected.slice(offset, offset + limit);
+    const all = !recency && selected.length === jobs.length ? new Map(this.store.list<Job>("job").map(job => [job.id, job])) : null;
+    const page = selected.map(({ id, current_evaluation }) => {
+      const job = all?.get(id) ?? this.store.get<Job>("job", id)!;
+      const expired = typeof job.expires_at === "string" && Date.parse(job.expires_at) <= time;
+      return { ...job, expired, current_evaluation };
+    });
+    return { page, total: projected.length };
   }
   private requirementContext(value: unknown) {
     const input = object(value), job = this.job(text(input.vacancy_id, "vacancy_id"));
@@ -203,7 +213,18 @@ export class Workspace {
     }
     return current.id;
   }
-  observations(jobId: string) { const canonical = this.canonicalJobId(jobId); return this.store.list<Observation>("observation").filter(o => this.canonicalJobId(o.vacancy_id) === canonical); }
+  observations(jobId: string) {
+    const root = this.canonicalJobId(jobId);
+    const children = new Map<string, string[]>();
+    for (const { id, canonical_id } of this.store.marketJobLinks()) {
+      if (!canonical_id) continue;
+      if (!children.has(canonical_id)) children.set(canonical_id, []);
+      children.get(canonical_id)!.push(id);
+    }
+    const ids = [root];
+    for (const id of ids) for (const child of children.get(id) ?? []) ids.push(child);
+    return this.store.observationsFor(ids);
+  }
   reviewJobLanguage(jobId: string, language: unknown): Job {
     const job = this.job(jobId), observation = this.store.get<Observation>("observation", job.observation_id)!;
     const input = { ...object(observation.raw), language: choice(language, ["es", "en"]), language_reviewed: true };
@@ -227,10 +248,20 @@ export class Workspace {
     });
   }
   possibleDuplicates() {
-    const jobs = this.store.list<Job>("job").filter(j => this.canonicalJobId(j.id) === j.id), pairs: { primary_id: string; secondary_id: string; reason: string; status: "possible_duplicate" }[] = [];
-    for (let i = 0; i < jobs.length; i++) for (const b of jobs.slice(i + 1)) {
-      const a = jobs[i]!;
-      if (a.source !== b.source && a.company && a.company.toLowerCase() === b.company?.toLowerCase() && a.title.toLowerCase() === b.title.toLowerCase() && (!a.location || !b.location || a.location.toLowerCase() === b.location.toLowerCase())) pairs.push({ primary_id: a.id, secondary_id: b.id, reason: "Matching employer/title hints across sources; candidate verification required", status: "possible_duplicate" });
+    const jobs = this.store.duplicateCandidates();
+    const pairs: { primary_id: string; secondary_id: string; reason: string; status: "possible_duplicate" }[] = [];
+    const groups = new Map<string, typeof jobs>();
+    const indexed = jobs.map(job => {
+      const key = JSON.stringify([job.company.toLowerCase(), job.title.toLowerCase()]);
+      const group = groups.get(key) ?? [];
+      groups.set(key, group);
+      return { job, group, next: group.push(job) };
+    });
+    for (const { job: a, group, next } of indexed) {
+      for (let i = next; i < group.length; i++) {
+        const b = group[i]!;
+        if (a.source !== b.source && (!a.location || !b.location || a.location.toLowerCase() === b.location.toLowerCase())) pairs.push({ primary_id: a.id, secondary_id: b.id, reason: "Matching employer/title hints across sources; candidate verification required", status: "possible_duplicate" });
+      }
     }
     return pairs;
   }

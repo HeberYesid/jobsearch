@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { mkdirSync, openSync, writeFileSync, closeSync, unlinkSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { canonicalUrl, type Job } from "../domain/jobs";
+import { canonicalUrl, type Job, type Observation } from "../domain/jobs";
 
 export interface RecordValue { id: string; [key: string]: unknown }
 
@@ -41,6 +41,7 @@ export class Store {
         CREATE INDEX IF NOT EXISTS records_parent ON records(parent_id);
         CREATE INDEX IF NOT EXISTS source_cache_by_source ON records(json_extract(payload,'$.source')) WHERE kind='source_cache';
         CREATE INDEX IF NOT EXISTS source_cache_by_date ON records(json_extract(payload,'$.fetched_at')) WHERE kind='source_cache';
+        CREATE INDEX IF NOT EXISTS job_links ON records(id,json_extract(payload,'$.canonical_id')) WHERE kind='job';
         CREATE INDEX IF NOT EXISTS job_identity ON records(json_extract(payload,'$.identity')) WHERE kind='job';
         CREATE INDEX IF NOT EXISTS job_url ON records(json_extract(payload,'$.canonical_url')) WHERE kind='job';
         CREATE INDEX IF NOT EXISTS job_apply_url ON records(json_extract(payload,'$.application_identity')) WHERE kind='job';
@@ -154,15 +155,27 @@ export class Store {
   }
   marketJobLinks(): MarketJobLink[] {
     return this.db.query<MarketJobLink, []>(`SELECT id, json_extract(payload, '$.canonical_id') AS canonical_id
-      FROM records WHERE kind='job' ORDER BY rowid`).all();
+      FROM records INDEXED BY job_links WHERE kind='job' ORDER BY rowid`).all();
+  }
+  duplicateCandidates() {
+    type Candidate = Pick<Job, "id" | "title" | "source" | "location"> & { company: string };
+    return this.db.query<Candidate, []>(`SELECT id, json_extract(payload,'$.company') AS company,
+      json_extract(payload,'$.title') AS title, json_extract(payload,'$.source') AS source,
+      json_extract(payload,'$.location') AS location FROM records WHERE kind='job'
+      AND json_extract(payload,'$.canonical_id') IS NULL AND company <> '' ORDER BY rowid`).all();
+  }
+  observationsFor(ids: string[]) {
+    return this.db.query<{ payload: string }, [string]>(`SELECT r.payload FROM json_each(?) selected
+      CROSS JOIN records r INDEXED BY records_parent ON r.parent_id=selected.value
+      WHERE r.kind='observation' ORDER BY r.rowid`).all(JSON.stringify(ids)).map(row => JSON.parse(row.payload) as Observation);
   }
   marketJobDates(jobIds: readonly string[]): MarketDateFields[] {
     if (!jobIds.length) return [];
     return this.db.query<MarketDateFields, [string]>(`WITH selected AS (SELECT value AS id FROM json_each(?)),
       observations AS (
-         SELECT row.id, row.payload, row.rowid AS record_order, selected.id AS job_id FROM selected JOIN records row ON row.id=selected.id AND row.kind='job'
+         SELECT row.id, row.payload, row.rowid AS record_order, selected.id AS job_id FROM selected CROSS JOIN records row ON row.id=selected.id AND row.kind='job'
         UNION ALL
-         SELECT row.id, row.payload, row.rowid AS record_order, selected.id AS job_id FROM selected JOIN records row ON row.parent_id=selected.id AND row.kind='observation'
+         SELECT row.id, row.payload, row.rowid AS record_order, selected.id AS job_id FROM selected CROSS JOIN records row INDEXED BY records_parent ON row.parent_id=selected.id AND row.kind='observation'
       ) SELECT id, job_id, json_extract(payload, '$.observation_id') AS observation_id,
          json_extract(payload, '$.posted_at') AS posted_at, json_extract(payload, '$.publication_precision') AS publication_precision,
          json_extract(payload, '$.captured_at') AS captured_at, json_extract(payload, '$.fetched_at') AS fetched_at,

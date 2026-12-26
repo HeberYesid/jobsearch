@@ -78,14 +78,36 @@ export class SearchCoordinator {
     this.active = run;
     return run;
   }
+  // Fetch independent hosts together, then apply captures in the requested order.
+  private async *snapshots(selected: readonly SourceId[], signal?: AbortSignal) {
+    for (let start = 0; start < selected.length;) {
+      const hosts = new Set<string>();
+      const batch: SourceId[] = [];
+      while (start < selected.length && batch.length < 4) {
+        const source = selected[start]!;
+        const endpoint = sources[source].endpoint;
+        const host = endpoint ? new URL(endpoint).hostname : source;
+        if (hosts.has(host)) break;
+        hosts.add(host);
+        batch.push(source);
+        start++;
+      }
+      const results = await Promise.all(batch.map(async source => {
+        try {
+          if (signal?.aborted) throw new SourceError("CANCELED", "canceled");
+          const status = this.sourceStatus(source);
+          if (status) throw new SourceError(status === "blocked" ? "SOURCE_BLOCKED" : "SOURCE_REQUIRES_USER_ACTION", status);
+          return { source, snapshot: await this.http.snapshot(source, signal) };
+        } catch (error) { return { source, error }; }
+      }));
+      yield* results;
+    }
+  }
   private async executeMarketSnapshots(selected: readonly SourceId[], signal: AbortSignal): Promise<SourceRun[]> {
     const results: SourceRun[] = [];
-    for (const source of selected) {
+    for await (const { source, snapshot, error } of this.snapshots(selected, signal)) {
       try {
-        if (signal.aborted) throw new SourceError("CANCELED", "canceled");
-        const status = this.sourceStatus(source);
-        if (status) throw new SourceError(status === "blocked" ? "SOURCE_BLOCKED" : "SOURCE_REQUIRES_USER_ACTION", status);
-        const snapshot = await this.http.snapshot(source, signal);
+        if (!snapshot) throw error;
         results.push({ source, status: snapshot.jobs.length ? "success" : "success_empty", count: snapshot.jobs.length, from_cache: snapshot.from_cache, fetched_at: snapshot.fetched_at, code: null, next_allowed_at: null });
       } catch (error) {
         results.push({ source, status: error instanceof SourceError ? error.outcome : "failed", count: 0, from_cache: false, fetched_at: null, code: error instanceof AppError ? error.code : "SOURCE_FAILED", next_allowed_at: error instanceof SourceError ? error.nextAllowedAt : null });
@@ -190,13 +212,13 @@ export class SearchCoordinator {
     const input = parseSearchRequest(preset ? { ...preset, opt_in: request.opt_in } : request), selected = this.parseSources(input.sources);
     const keywords = input.keywords.map(s => s.toLowerCase());
     const matches = keywordMatcher(keywords);
-    const previous = new Map(this.w.store.list<Job>("job").map(job => [job.id, comparablePosting(job)]));
+    const previous = new Map(this.w.store.list<Job>("job").map(job => [job.id, job]));
     const captured = new Map<string, Job>();
     this.running = true;
     const run: SearchRun = { id: id(), status: "running", criteria: { ...input, sources: selected, keywords }, preset_id: preset?.id ?? null, started_at: now(), finished_at: null, sources: [], vacancy_ids: [], matches: [] };
     try {
       this.w.store.insert("search_run", run);
-      for (const source of selected) {
+      for await (const { source, snapshot, error } of this.snapshots(selected)) {
         if (source === "linkedin" || source === "indeed") {
           if (!input.location) {
             run.sources.push({ source, status: "blocked", count: 0, from_cache: false, fetched_at: null, code: "SOURCE_BLOCKED", next_allowed_at: null });
@@ -221,7 +243,7 @@ export class SearchCoordinator {
           continue;
         }
         try {
-          const snapshot = await this.http.snapshot(source);
+          if (!snapshot) throw error;
           const matching = snapshot.jobs.filter(j => matches(j.title, j.text));
           const jobs = this.w.store.atomic(() => matching.map(job => this.w.captureJob({ ...job, text: job.text || job.title, raw_source: job.raw, attribution: job.attribution ?? sources[source].attribution }, { source, recordId: job.source_id, fetchedAt: snapshot.fetched_at, snapshotId: snapshot.source_snapshot_id })));
           for (const job of jobs) captured.set(job.id, job);
@@ -232,7 +254,7 @@ export class SearchCoordinator {
       }
       run.vacancy_ids = [...captured.keys()];
       run.matches = [...captured.values()].map(job => ({ id: job.id, title: job.title, company: job.company,
-        change: !previous.has(job.id) ? "new" : previous.get(job.id) === comparablePosting(job) ? "unchanged" : "updated" }));
+        change: !previous.has(job.id) ? "new" : comparablePosting(previous.get(job.id)!) === comparablePosting(job) ? "unchanged" : "updated" }));
       const success = run.sources.filter(s => ["success", "success_empty"].includes(s.status)).length;
       run.status = success === selected.length ? run.vacancy_ids.length ? "success" : "success_empty" : success ? "partial" : "failed";
       if (run.sources.every(s => s.status === "canceled")) run.status = "canceled";

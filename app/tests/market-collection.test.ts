@@ -11,6 +11,27 @@ import { Workspace } from "../src/services/workspace";
 
 const now = "2026-11-30T14:00:00.000Z";
 const utcDay = 86_400_000;
+
+test("consulta sitios independientes en paralelo y conserva el orden ante fallos parciales", async () => {
+  const started: string[] = [];
+  const gate = Promise.withResolvers<void>();
+  await withCollection(async ({ search }) => {
+    const pending = search.run({ sources: ["remotive", "remoteok"], keywords: ["backend"] });
+    try {
+      expect(started).toEqual(["remotive.com", "remoteok.com"]);
+    } finally {
+      gate.resolve();
+    }
+    const result = await pending;
+    expect(result.status).toBe("partial");
+    expect(result.sources.map(s => [s.source, s.status])).toEqual([["remotive", "success_empty"], ["remoteok", "failed"]]);
+  }, async url => {
+    started.push(new URL(url).hostname);
+    if (url.includes("remoteok.com")) return new Response(null, { status: 500 });
+    await gate.promise;
+    return Response.json({ jobs: [] });
+  });
+});
 const backend = "market-backend-junior", web = "market-web-junior", internship = "market-development-internship";
 
 async function withCollection(run: (fixture: ReturnType<typeof open>, reopen: () => Promise<ReturnType<typeof open>>) => Promise<void>, transport?: Transport) {

@@ -109,8 +109,8 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         const mode = url.searchParams.get("recency"), window = url.searchParams.get("window_hours");
         if (mode === null && window !== null) throw new AppError("RECENCY_REQUIRED", "Elige qué fecha quieres filtrar.");
         const recency = mode === null ? undefined : { mode: choice(mode, ["published", "detected"] as const), hours: Number(choice(window ?? "24", ["6", "24", "72"])) as 6 | 24 | 72 };
-        const rows = w.jobs(recency), page = rows.slice(offset, offset + limit), dates = w.jobDates(page.map(job => job.id));
-        return json({ items: page.map(job => ({ ...job, dates: dates.get(job.id) })), total: rows.length, offset, limit });
+        const { page, total } = w.jobPage(offset, limit, recency), dates = w.jobDates(page.map(job => job.id));
+        return json({ items: page.map(job => ({ ...job, dates: dates.get(job.id) })), total, offset, limit });
       }
       if (parts[1] === "jobs" && parts[3] === "reviewed-notes" && parts.length === 4) return json(w.reviewedNotes(parts[2]!));
       if (parts[1] === "jobs" && parts[3] === "hiring-contact" && parts.length === 4) return json(hiringContact(w, parts[2]!));

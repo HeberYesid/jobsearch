@@ -13,6 +13,24 @@ export function workspace() {
   const store = new Store(dir); stores.push(store);
   return new Workspace(store);
 }
+
+test("la paginación y los duplicados conservan el orden de captura entre grupos", () => {
+  const w = workspace();
+  const capture = (company: string, source: string, location?: string) => w.captureJob({
+    title: "Developer", company, location, text: "Backend", language: "en",
+  }, { source, recordId: crypto.randomUUID(), fetchedAt: new Date().toISOString() });
+  const a = capture("Ágil", "one", "Cali"), b = capture("Beta", "one");
+  const c = capture("Beta", "two"), d = capture("ÁGIL", "two", "cali");
+  const e = capture("Ágil", "two", "Bogotá");
+  expect(w.possibleDuplicates().map(p => [p.primary_id, p.secondary_id])).toEqual([[a.id, d.id], [b.id, c.id]]);
+  expect(w.jobPage(1, 2).page.map(j => j.id)).toEqual([d.id, c.id]);
+  expect(w.jobPage(5, 2)).toEqual({ total: 5, page: [] });
+  w.store.update("job", { ...e, canonical_id: d.id });
+  w.store.update("job", { ...d, canonical_id: a.id });
+  expect(w.jobPage(2, 2).page.map(j => j.id)).toEqual([a.id, e.id]);
+  expect(w.observations(e.id).map(o => o.vacancy_id)).toEqual([a.id, d.id, e.id]);
+  expect(w.possibleDuplicates().map(p => p.primary_id)).toEqual([b.id]);
+});
 export const profileInput = () => ({
   source_summary: "Synthetic candidate-approved declarations", approved: true,
   preferences: { residence: "Colombia", target: "backend" },
