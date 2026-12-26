@@ -265,13 +265,15 @@ export class Workspace {
     }
     return pairs;
   }
-  captureJob(value: unknown, provenance?: { source: string; recordId: string; fetchedAt: string; snapshotId?: string; jobId?: string }): Job {
+  captureJob(value: unknown, provenance?: { source: string; recordId: string; fetchedAt: string; snapshotId?: string; jobId?: string }, previous?: Map<string, Job | null>): Job {
     const input = object(value), url = safeUrl(input.url, true), applyUrl = safeUrl(input.apply_url, true), discoveryUrl = safeUrl(input.discovery_url, true);
     const sourceCanonical = url ? canonicalUrl(url) : null, applicationIdentity = applyUrl ? canonicalUrl(applyUrl) : null;
     const requisitionId = text(input.requisition_id ?? input.job_id, "requisition_id", true, 200) || null;
     const requisitionIdentity = requisitionId ? `${(text(input.company, "company", true, 500) || "").trim().toLowerCase()}:${requisitionId}` : null;
     const identity = provenance ? `${provenance.source}:${provenance.recordId}` : sourceCanonical ?? applicationIdentity ?? requisitionIdentity ?? `manual:${id()}`;
     const existing = provenance?.jobId ? this.job(provenance.jobId) : this.store.findMatchingJob(identity, sourceCanonical, applicationIdentity, requisitionIdentity);
+    // Remember only the first match, even if another source repeats this vacancy.
+    if (existing && previous && !previous.has(existing.id)) previous.set(existing.id, existing);
     if (provenance && existing && existing.fetched_at === provenance.fetchedAt && (existing.input_hash === hash(input) || input.language_reviewed !== true && existing.language_status === "candidate_selected" && existing.text === input.text)) return existing;
     const preserveReviewedLanguage = !!provenance && input.language_reviewed !== true && existing?.language_status === "candidate_selected" && existing.text === input.text;
     const posted = text(input.posted_at, "posted_at", true, 40) || null;
@@ -310,6 +312,7 @@ export class Workspace {
     return this.store.atomic(() => {
       if (existing) this.store.update("job", result); else this.store.insert("job", result);
       this.store.insert("observation", { ...result, id: result.observation_id, vacancy_id: result.id, raw: input }, result.id);
+      if (!existing) previous?.set(result.id, null);
       return result;
     });
   }

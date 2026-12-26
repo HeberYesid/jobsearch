@@ -10,6 +10,28 @@ import { startServer } from "../src/server";
 const cleanup: Array<() => void | Promise<void>> = [];
 afterEach(async () => { for (const fn of cleanup.splice(0).reverse()) await fn(); });
 
+test("Indeed details are bounded, preserve search order and fall back to the card on failure", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-details-"));
+  const store = new Store(dir);
+  cleanup.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
+  let active = 0, peak = 0;
+  const cards = Array.from({ length: 6 }, (_, i) =>
+    `<div data-jk="abc123${i}"><h2 class="jobTitle">Backend card ${i}</h2><a href="/viewjob?jk=abc123${i}">view</a></div>`).join("");
+  const service = new SearchCoordinator(new Workspace(store), { fetch: async url => {
+    const key = new URL(url).searchParams.get("jk");
+    if (!key) return new Response(cards);
+    peak = Math.max(peak, ++active);
+    await Bun.sleep(key.endsWith("0") ? 15 : 1);
+    active--;
+    if (key.endsWith("1")) return new Response("", { status: 404 });
+    return new Response(`<h1 class="jobTitle">Backend detail ${key.at(-1)}</h1><div id="jobDescriptionText">Build APIs</div>`);
+  } });
+  const run = await service.run({ sources: ["indeed"], keywords: ["backend"], location: "Remote", opt_in: true, include_details: true });
+  expect(peak).toBe(4);
+  expect(run.matches?.map(m => m.title)).toEqual(["Backend detail 0", "Backend card 1", "Backend detail 2", "Backend detail 3", "Backend detail 4", "Backend detail 5"]);
+  expect(run.matches?.every(m => m.change === "new")).toBe(true);
+});
+
 test("conditional portal search requires opt-in and stores normalized provenance after confirmation", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jobsearch-portal-integration-"));
   const store = new Store(dir); cleanup.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });

@@ -9,6 +9,29 @@ import { Store } from "../src/storage/database";
 import { Workspace } from "../src/services/workspace";
 import { SearchCoordinator } from "../src/services/search";
 
+test("Himalayas keeps the longest cooldown and never caches an incomplete batch", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-himalayas-")), store = new Store(dir);
+  const time = Date.parse("2026-12-04T10:00:00Z");
+  let calls = 0;
+  const search = new SearchCoordinator(new Workspace(store), { clock: () => time, fetch: async url => {
+    calls++;
+    const term = new URL(url).searchParams.get("q");
+    if (term === "developer" || term === "intern") return new Response("", {
+      status: 429, headers: { "retry-after": term === "developer" ? "90000" : "100000" }
+    });
+    return Response.json({ jobs: [] });
+  } });
+  try {
+    const criteria = { sources: ["himalayas"], keywords: ["backend"] };
+    for (let i = 0; i < 2; i++) {
+      const run = await search.run(criteria);
+      expect(run.sources[0]).toMatchObject({ status: "deferred_quota", next_allowed_at: new Date(time + 100000000).toISOString() });
+    }
+    expect(calls).toBe(4);
+    expect(store.list("source_cache")).toHaveLength(0);
+  } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("matches bilingual role families, internships and applied AI responsibilities", () => {
   const matches = keywordMatcher(developmentKeywords);
   for (const title of ["Full-stack", "AI Engineer", "Programadora", "Desarrollador junior", "Practicante de desarrollo",
