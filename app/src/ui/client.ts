@@ -1,3 +1,4 @@
+import { desktopAvailable, desktopEnabled, startDesktopRadar, toggleDesktop } from "./radar-desktop";
 import { developmentKeywords } from "../domain/development-search";
 import type { Job, JobDate, JobDates } from "../domain/jobs";
 import { answerBank, vacancyAutofill } from "./autofill";
@@ -885,7 +886,7 @@ function boardResult(result: BoardResult) {
   const alerts = `${result.new_alerts} ${result.new_alerts === 1 ? "aviso nuevo" : "avisos nuevos"}`;
   const messages = { success: `Consulta completa: ${vacancies} y ${alerts}.`,
     cached: "Se reutilizó la lectura reciente. No se generaron avisos.", failed: "La consulta no se completó. Se conserva el inventario anterior.",
-    blocked: "Ashby bloqueó la consulta. Se requiere revisar la fuente.", deferred_quota: "Consulta en pausa por el límite de Ashby.",
+    blocked: "El proveedor bloqueó la consulta. Se requiere revisar la fuente.", deferred_quota: "Consulta en pausa por el límite del proveedor.",
     canceled: "Consulta cancelada.", requires_user_action: "Esta fuente requiere revisión." };
   return `${messages[result.status]}${result.next_allowed_at ? ` Próximo intento permitido: ${displayTime(result.next_allowed_at)} (Bogotá).` : ""}`;
 }
@@ -897,7 +898,7 @@ async function watchedBoardsView(onUnread: (count: number) => void) {
   heading.id = "watched-title";
   heading.tabIndex = -1;
   const fail = (error: unknown) => { feedback.textContent = error instanceof Error ? error.message : "No se pudo completar la acción."; };
-  const add = form("Seguir un tablero de Ashby", "Seguir tablero", async data => {
+  const add = form("Seguir un tablero", "Seguir tablero", async data => {
     feedback.textContent = "Guardando el tablero…";
     try {
       const saved = await api<WatchedBoard>("watched-boards", { name: data.get("name"), url: data.get("url"), keywords: terms(data) });
@@ -907,10 +908,8 @@ async function watchedBoardsView(onUnread: (count: number) => void) {
   });
   const terms = (data: FormData) => String(data.get("keywords") ?? "").split(",").map(term => term.trim()).filter(Boolean);
   field(add, "name", "Nombre de la empresa", "text", true);
-  const boardUrl = field(add, "url", "Enlace al tablero público de Ashby", "url", true);
+  const boardUrl = field(add, "url", "Enlace al tablero público", "url", true);
   boardUrl.placeholder = "https://jobs.ashbyhq.com/empresa";
-  boardUrl.setAttribute("pattern", "https://jobs\\.ashbyhq\\.com/[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,99}/?");
-  boardUrl.title = "Usa el enlace directo: https://jobs.ashbyhq.com/empresa";
   field(add, "keywords", "Términos del cargo para avisos", "text", true, "backend");
 
   async function renderAlerts() {
@@ -924,21 +923,52 @@ async function watchedBoardsView(onUnread: (count: number) => void) {
       card.append(button(`Abrir ${alert.title}${alert.company ? ` · ${alert.company}` : ""}`, async () => {
         await show("jobs"); await jobDetail(alert.vacancy_id);
         if (!alert.read_at) await api(`job-alerts/${encodeURIComponent(alert.id)}/read`, {});
-      }), el("p", `${alert.read_at ? "Leído" : "Sin leer"} · Detectada recientemente: ${displayTime(alert.detected_at)} (Bogotá).`, "job-provenance"));
+      }), el("p", `${alert.read_at ? "Leído" : "Sin leer"} · ${alert.kind === "reopened" ? "Vacante reaparecida" : "Vacante nueva"} · ${displayTime(alert.detected_at)} (Bogotá).`, "job-provenance"));
       list.append(card);
     }
     if (alerts.length) inbox.append(list);
   }
 
+  type Notifications = { telegram_enabled: boolean; telegram_configured: boolean; last_delivery: { status: "sent" | "failed"; at: string } | null };
+  const delivery = el("p");
+  const preferences = form("Canales opcionales", "Guardar preferencia de Telegram", async data => {
+    try {
+      updateChannels(await api<Notifications>("radar/notifications", { telegram_enabled: data.has("telegram") }));
+      feedback.textContent = "Preferencia guardada.";
+    } catch (error) { fail(error); }
+  });
+  const telegram = checkbox(preferences, "telegram", "Enviar por Telegram la cantidad de avisos nuevos");
+  const desktop = button(desktopEnabled() ? "Desactivar avisos de escritorio" : "Activar avisos de escritorio", async () => {
+    const enabled = await toggleDesktop();
+    desktop.textContent = enabled ? "Desactivar avisos de escritorio" : "Activar avisos de escritorio";
+    feedback.textContent = enabled ? "Avisos de escritorio activados." : "Avisos de escritorio desactivados.";
+  });
+  desktop.disabled = !desktopAvailable();
+  function updateChannels(settings: Notifications) {
+    telegram.checked = settings.telegram_enabled;
+    const last = settings.last_delivery;
+    delivery.textContent = [
+      settings.telegram_configured ? "Telegram configurado en el servidor." : "Telegram requiere las credenciales en el entorno del servidor.",
+      last ? `Último envío ${last.status === "sent" ? "correcto" : "fallido"} · ${displayTime(last.at)} (Bogotá).` : "",
+    ].filter(Boolean).join(" ");
+  }
+
   async function render(focusId?: string) {
     const items = await api<WatchedBoard[]>("watched-boards");
+    updateChannels(await api<Notifications>("radar/notifications"));
     boards.replaceChildren();
     if (!items.length) boards.append(el("p", "Todavía no sigues tableros.", "muted"));
     for (const board of items) {
       const card = el("section", undefined, "watched-board"), name = el("h3", board.name);
       name.tabIndex = -1;
-      card.append(name, anchor(board.url, "Abrir tablero oficial"), el("p", board.enabled ? board.automatic ? `Revisión automática activa. Próxima revisión: ${displayTime(board.next_due_at)} (Bogotá).` : "Revisión manual." : "Tablero pausado."));
+      const provider = { ashby: "Ashby", greenhouse: "Greenhouse", lever: "Lever", "lever-eu": "Lever EU" }[board.provider ?? "ashby"];
+      card.append(name, el("p", provider, "job-provenance"), anchor(board.url, "Abrir tablero oficial"), el("p", board.enabled ? board.automatic ? `Revisión automática activa. Próxima revisión: ${displayTime(board.next_due_at)} (Bogotá).` : "Revisión manual." : "Tablero pausado."));
       if (board.last_complete_at) card.append(el("p", `Última consulta completa: ${displayTime(board.last_complete_at)} (Bogotá). Inventario: ${board.count} vacantes.`, "job-provenance"));
+      if (board.signals?.length) {
+        const list = el("ul"), labels = { reopened: "Reaparecida", changed: "Contenido cambiado", old: "Publicada hace al menos 30 días" };
+        for (const signal of board.signals) list.append(el("li", `${signal.title} · ${signal.signals.map(flag => labels[flag]).join(", ")}`));
+        card.append(disclosure(`Señales en la última lectura (${board.signal_count ?? board.signals.length})`, list));
+      }
       if (board.last_result) card.append(el("p", boardResult(board.last_result), "job-provenance"));
       if (board.enabled) card.append(button("Actualizar tablero", async () => {
         feedback.textContent = `Consultando el tablero de ${board.name}…`;
@@ -956,15 +986,17 @@ async function watchedBoardsView(onUnread: (count: number) => void) {
       field(edit, "name", "Nombre visible", "text", true, board.name);
       field(edit, "keywords", "Términos del cargo para avisos", "text", true, board.keywords.join(", "));
       checkbox(edit, "enabled", "Tablero activo").checked = board.enabled;
-      checkbox(edit, "automatic", "Revisar automáticamente cada hora mientras la app esté abierta").checked = board.automatic;
+      checkbox(edit, "automatic", "Revisar automáticamente cuando el servicio esté activo").checked = board.automatic;
       card.append(disclosure("Ajustes del tablero", edit)); boards.append(card);
       if (board.id === focusId) name.focus({ preventScroll: true });
     }
     await renderAlerts();
   }
 
-  section.append(heading, el("p", "Sigue hasta 20 tableros públicos de Ashby. Recibirás avisos de cargos que coincidan con tus términos y admitan Colombia. Si la ubicación no está clara, puedes revisar la oferta en Vacantes.", "muted"),
-    disclosure("Añadir tablero de Ashby", add), feedback, inbox, boards);
+  const channels = el("div");
+  channels.append(desktop, delivery, preferences);
+  section.append(heading, el("p", "Sigue hasta 20 tableros públicos de Ashby, Greenhouse y Lever. Recibirás avisos de cargos que coincidan con tus términos y admitan Colombia. Si la ubicación no está clara, puedes revisar la oferta en Vacantes.", "muted"),
+    disclosure("Añadir tablero", add), disclosure("Notificaciones", channels), feedback, inbox, boards);
   await render();
   return section;
 }
@@ -1180,3 +1212,5 @@ document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => b.a
   });
 }));
 void show("jobs", false).catch(error => { status.textContent = error.message; });
+
+startDesktopRadar(() => api("job-alerts"));

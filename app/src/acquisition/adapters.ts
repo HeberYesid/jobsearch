@@ -29,6 +29,8 @@ export type SourceJob = {
   timezone_restrictions?: string[];
   attribution?: string;
   requisition_id?: string;
+  work_mode?: "remote" | "hybrid" | "onsite";
+  colombia_eligibility?: "compatible" | "incompatible" | "unknown";
 };
 
 const decodeXml = (value: string) => value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");

@@ -31,7 +31,7 @@ const broaderRegion = /\b(?:latam|latin america|am[eé]rica latina|latinoam[eé]
 const outsideColombia = /\b(?:u\.?s\.?a?|united states|estados unidos|canada|m[eé]xico|brazil|brasil|argentina|chile|per[uú]|india|uk|united kingdom|spain|espa[ñn]a|emea|europe|europa|apac)(?=$|[\s),;/-])/i;
 const includesColombia = (scope: string) => colombia.test(scope) || (broaderRegion.test(scope) && !outsideColombia.test(scope));
 
-function eligibility(locations: string[], description: string, mode: Job["work_mode"]): AshbyJob["colombia_eligibility"] {
+export function colombiaEligibility(locations: string[], description: string, mode: Job["work_mode"]): AshbyJob["colombia_eligibility"] {
   if (/(?:except|excluding|excluye|excepto|no (?:in|en)|not (?:based in|available in|eligible in|hiring in)|no (?:contratamos|disponible) en)\s+colombia\b/i.test(description)) return "incompatible";
   const restriction = description.split(/\r?\n|(?<=[!?;]|\.(?<!\bU\.S\.))\s+/).filter(line => /\b(?:must (?:be based|be located|reside|live) in|candidates (?:based|located) in|remote from|remote only|only (?:in|from)|hires? in|hiring in|residir en|contrata(?:mos)? en|remoto desde)\b/i.test(line));
   const scope = restriction.filter(line => includesColombia(line) || outsideColombia.test(line));
@@ -74,7 +74,7 @@ export function ashbyJobs(slug: string, value: unknown): AshbyJob[] {
     const work_mode = row.workplaceType === "Remote" ? "remote" : row.workplaceType === "Hybrid" ? "hybrid" : row.workplaceType === "OnSite" ? "onsite" : undefined;
     const posted_at = typeof row.publishedAt === "string" && (Number.isFinite(zonedInstant(row.publishedAt)) || calendarDay(row.publishedAt)) ? row.publishedAt : null;
     jobs.push({ source_id, title, company: null, url: url.href, apply_url: apply.href, text: description, location, salary: null, posted_at,
-      publication_basis: "latest", work_mode, colombia_eligibility: eligibility(locations, description, work_mode),
+      publication_basis: "latest", work_mode, colombia_eligibility: colombiaEligibility(locations, description, work_mode),
       location_restrictions: [...new Set(locations)].slice(0, 20).map(location => location.slice(0, 300)),
       language: /\b(responsabilidades|requisitos|postula|postular|ubicaci[oó]n)\b/i.test(description) ? "es" : "en",
       raw: { descriptionHtml, employmentType: row.employmentType ?? null, workplaceType: row.workplaceType ?? null, isRemote: row.isRemote ?? null, title, locations, publishedAt: row.publishedAt ?? null } });

@@ -9,9 +9,53 @@ import { Workspace } from "../src/services/workspace";
 import { SearchCoordinator } from "../src/services/search";
 import { WatchedBoards } from "../src/services/watched-boards";
 import { Schedules } from "../src/services/schedules";
+import { RadarNotifications } from "../src/services/radar-notifications";
 
 const hour = 3_600_000;
 const at = Date.parse("2026-12-01T12:00:00Z");
+
+test("Greenhouse and Lever EU use independent boards, detect reappearance and send only through the injected transport", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-radar-")), store = new Store(dir);
+  let time = at;
+  let rows = [{ id: 1, title: "Backend Engineer", absolute_url: "https://job-boards.greenhouse.io/demo/jobs/1",
+    location: { name: "Remote, Colombia" }, first_published: "2026-10-01T00:00:00Z", content: "Build APIs" }];
+  const initial = rows[0]!;
+  const calls: string[] = [], deliveries: unknown[] = [];
+  const search = new SearchCoordinator(new Workspace(store, () => time), { clock: () => time, fetch: async url => {
+    calls.push(url);
+    return url.includes("greenhouse") ? Response.json({ jobs: rows, meta: { total: rows.length } }) : Response.json([]);
+  } });
+  const notifications = new RadarNotifications(store, async (_url, init) => {
+    deliveries.push(JSON.parse(String(init?.body)));
+    return Response.json({ ok: true });
+  }, { JOBSEARCH_RADAR_TELEGRAM_TOKEN: "123:fixture", JOBSEARCH_RADAR_TELEGRAM_CHAT_ID: "456" }, () => time);
+  const boards = new WatchedBoards(new Workspace(store, () => time), search, () => time, notifications);
+  try {
+    notifications.save({ telegram_enabled: true });
+    const save = (url: string) => boards.save({ name: "Demo", url, keywords: ["backend"] });
+    const greenhouse = save("https://job-boards.greenhouse.io/demo"), lever = save("https://jobs.eu.lever.co/demo");
+    expect(() => save("https://boards.greenhouse.io/demo")).toThrow();
+    expect(await boards.refresh(greenhouse.id)).toMatchObject({ status: "success", new_alerts: 0 });
+    expect(boards.list()[0]?.signals?.[0]?.signals).toEqual(["old"]);
+    expect(await boards.refresh(greenhouse.id)).toMatchObject({ status: "cached" });
+    expect(await boards.refresh(lever.id)).toMatchObject({ status: "success" });
+    expect(calls[1]).toBe("https://api.eu.lever.co/v0/postings/demo?mode=json");
+    time += 6 * hour;
+    rows = [{ ...initial, content: "Build backend services" }];
+    await boards.refresh(greenhouse.id);
+    expect(boards.list()[0]?.signals?.[0]?.signals).toEqual(["changed", "old"]);
+    time += 6 * hour;
+    rows = [];
+    await boards.refresh(greenhouse.id);
+    time += 6 * hour;
+    rows = [initial];
+    expect(await boards.refresh(greenhouse.id)).toMatchObject({ status: "success", new_alerts: 1 });
+    expect(boards.alerts()).toEqual([expect.objectContaining({ kind: "reopened" })]);
+    expect(deliveries).toEqual([{ chat_id: "456", text: expect.stringContaining("1 aviso") }]);
+    expect(JSON.stringify(notifications.settings())).not.toContain("fixture");
+    expect(calls[0]).toBe("https://boards-api.greenhouse.io/v1/boards/demo/jobs?content=true");
+  } finally { await search.close(); store.close(); rmSync(dir, { recursive: true, force: true }); }
+});
 function posting(board: string, number: number, overrides = {}) {
   const jobUrl = `https://jobs.ashbyhq.com/${board}/07be99ec-8e87-4b14-a008-${String(number).padStart(12, "0")}`;
   return { title: "Backend Engineer", location: "Colombia", workplaceType: "Remote", isRemote: true, isListed: true,

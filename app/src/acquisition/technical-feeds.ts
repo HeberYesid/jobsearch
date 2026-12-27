@@ -25,7 +25,7 @@ export function companyJobs(provider: "Greenhouse" | "Lever", company: string, p
     return { source_id: sourceId, title, company, url, apply_url: greenhouse ? url : safeUrl(row.applyUrl, true),
       text: description || title, location, salary: null, posted_at: iso(greenhouse ? row.first_published : row.createdAt),
       expires_at: iso(row.application_deadline), language: /\b(requisitos|responsabilidades|desarrollador[a]?)\b/i.test(title + " " + description) ? "es" : "en",
-      work_mode: ["remote", "hybrid", "onsite"].includes(String(row.workplaceType)) ? row.workplaceType : undefined,
+      work_mode: row.workplaceType === "remote" || row.workplaceType === "hybrid" || row.workplaceType === "onsite" ? row.workplaceType : undefined,
       raw: row };
   });
 }

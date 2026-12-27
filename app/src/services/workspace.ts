@@ -287,8 +287,9 @@ export class Workspace {
     const expiresRaw = text(input.expires_at, "expires_at", true, 40) || null;
     if (expiresRaw && (!/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(expiresRaw) || !Number.isFinite(Date.parse(expiresRaw)))) throw new AppError("INVALID_DATE");
     const ashby = !!provenance && ["ashby", "kiwi", "katapult", "latamcent"].includes(provenance.source) && input.publication_basis === "latest";
-    const expires = expiresRaw ? instant(expiresRaw) : ashby ? existing?.expires_at ?? null : null;
-    const verification = ashby && (existing?.verification === "closed_observed" || existing?.verification === "unavailable")
+    const watched = !!provenance && ["greenhouse", "lever", "lever-eu"].includes(provenance.source);
+    const expires = expiresRaw ? instant(expiresRaw) : (ashby || watched) ? existing?.expires_at ?? null : null;
+    const verification = (ashby || watched) && (existing?.verification === "closed_observed" || existing?.verification === "unavailable")
       ? existing.verification : provenance ? "observed_in_source" : "unverified";
     const listField = (value: unknown, name: string) => {
       if (value === undefined || value === null) return [];
@@ -310,7 +311,8 @@ export class Workspace {
       attribution: text(input.attribution, "attribution", true, 500) || null,
       ...(provenance ? { source_record_id: provenance.recordId, source_snapshot_id: provenance.snapshotId, fetched_at: provenance.fetchedAt } : {}),
       ...(provenance && ["himalayas", "caseware", "jeeves"].includes(provenance.source) && input.work_mode ? { work_mode: choice(input.work_mode, ["remote", "hybrid", "onsite"] as const) } : {}),
-      ...(ashby ? { publication_basis: "latest" as const,
+      ...(ashby ? { publication_basis: "latest" as const } : {}),
+      ...(ashby || watched ? {
         work_mode: input.work_mode === undefined ? undefined : choice(input.work_mode, ["remote", "hybrid", "onsite"] as const),
         colombia_eligibility: choice(input.colombia_eligibility, ["compatible", "incompatible", "unknown"] as const) } : {}),
       canonical_id: existing?.canonical_id ?? null,

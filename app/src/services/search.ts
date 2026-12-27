@@ -1,3 +1,4 @@
+import type { BoardSource } from "../acquisition/watched-sources";
 import { keywordMatcher } from "../domain/development-search";
 import { AppError, array, hash, id, now, object, strings, text } from "../contracts";
 import { SourceError, SourceHttp, type SourceSnapshot, type Transport } from "../acquisition/http";
@@ -61,15 +62,15 @@ export class SearchCoordinator {
     if (this.running) return Promise.reject(new AppError("SEARCH_BUSY", "Ya hay una búsqueda en curso.", 409));
     const run = this.execute(value); this.active = run; return run;
   }
-  collectBoard<T>(slug: string, consume: (snapshot: Awaited<ReturnType<SourceHttp["boardSnapshot"]>>) => T): Promise<T> {
+  collectBoard<T>(board: BoardSource, consume: (snapshot: Awaited<ReturnType<SourceHttp["boardSnapshot"]>>) => T): Promise<T> {
     if (this.shutdown.signal.aborted) return Promise.reject(new AppError("SERVICE_STOPPING"));
     if (this.running) return Promise.reject(new AppError("SEARCH_BUSY", "Ya hay una búsqueda en curso.", 409));
     this.running = true;
-    const run = this.http.boardSnapshot(slug).then(consume).finally(() => { this.running = false; });
+    const run = this.http.boardSnapshot(board).then(consume).finally(() => { this.running = false; });
     this.active = run;
     return run;
   }
-  boardNextAllowed(slug: string) { return this.http.boardNextAllowed(slug); }
+  boardNextAllowed(board: BoardSource) { return this.http.boardNextAllowed(board); }
   collectMarketSnapshots(selected: readonly SourceId[], signal: AbortSignal): Promise<SourceRun[]> {
     if (this.shutdown.signal.aborted) return Promise.reject(new AppError("SERVICE_STOPPING"));
     if (this.running) return Promise.reject(new AppError("SEARCH_BUSY", "Ya hay una búsqueda en curso.", 409));

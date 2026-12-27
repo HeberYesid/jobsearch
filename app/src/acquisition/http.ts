@@ -1,9 +1,9 @@
 import { AppError, array, hash, id, object, text } from "../contracts";
 import { Store } from "../storage/database";
-import { ashbyBoardPolicy, sources, type SourceDefinition, type SourceId } from "./registry";
+import { sources, type SourceDefinition, type SourceId } from "./registry";
 import { normalize, type SourceJob } from "./adapters";
 import { latestHiringThread } from "./technical-feeds";
-import { ashbyJobs } from "./ashby";
+import { watchedJobs, watchedPolicy, type BoardSource } from "./watched-sources";
 export type Transport = (url: string, init?: RequestInit) => Promise<Response>;
 export class SourceError extends AppError {
   constructor(code: string, readonly outcome: "failed" | "blocked" | "deferred_quota" | "canceled" | "requires_user_action", readonly nextAllowedAt: string | null = null) { super(code); }
@@ -25,16 +25,18 @@ export class SourceHttp {
     const snapshot = await this.download(source, sources[source], payload => current(normalize(source, payload)), signal);
     return snapshot.from_cache ? { ...snapshot, jobs: current(snapshot.jobs) } : snapshot;
   }
-  boardSnapshot(slug: string) {
-    const policy = { ...ashbyBoardPolicy, endpoint: ashbyBoardPolicy.endpoint + encodeURIComponent(slug) };
-    return this.download("ashby", policy, payload => ashbyJobs(slug, payload), undefined, slug.toLowerCase());
+  boardSnapshot(board: BoardSource) {
+    const policy = watchedPolicy(board);
+    return this.download(board.provider, policy, payload => watchedJobs(board, payload), undefined, board.slug.toLowerCase(),
+      () => this.boardNextAllowed(board));
   }
-  boardNextAllowed(slug: string) {
-    const history = this.store.list<Attempt>("http_attempt").filter(a => a.source === "ashby"), time = this.clock();
-    return Math.max(nextAttempt(history, time, ashbyBoardPolicy.cooldown_ms, ashbyBoardPolicy.chosen_daily_attempts),
-      nextAttempt(history.filter(a => a.scope === slug.toLowerCase()), time, ashbyBoardPolicy.board_cooldown_ms, ashbyBoardPolicy.board_daily_attempts));
+  boardNextAllowed(board: BoardSource) {
+    const policy = watchedPolicy(board), time = this.clock();
+    const history = this.store.list<Attempt>("http_attempt").filter(a => a.source === board.provider);
+    return Math.max(nextAttempt(history, time, policy.cooldown_ms, policy.chosen_daily_attempts),
+      nextAttempt(history.filter(a => a.scope === board.slug.toLowerCase()), time, policy.board_cooldown_ms, policy.board_daily_attempts));
   }
-  private async download<S extends string, J extends SourceJob>(source: S, policy: SourceDefinition, parse: (payload: unknown) => J[], signal?: AbortSignal, scope: string | null = null) {
+  private async download<S extends string, J extends SourceJob>(source: S, policy: SourceDefinition, parse: (payload: unknown) => J[], signal?: AbortSignal, scope: string | null = null, nextScopedAttempt?: () => number) {
     const time = this.clock();
     if (this.stopSignal?.aborted || signal?.aborted) throw new SourceError("CANCELED", "canceled");
     if (policy.state === "blocked") throw new SourceError("SOURCE_BLOCKED", "blocked");
@@ -42,7 +44,7 @@ export class SourceHttp {
     if (this.store.list("source_block").some(block => block.source === source && block.policy_version === policy.version)) throw new SourceError("SOURCE_BLOCKED_PENDING_REVIEW", "blocked");
     const cache = this.store.latestSourceSnapshot<SourceSnapshot<S, J>>(source, scope);
     if (cache && time - Date.parse(cache.fetched_at) < policy.cache_ms) return { ...cache, from_cache: true };
-    const next = scope === null ? nextAttempt(this.store.list<Attempt>("http_attempt").filter(a => a.source === source), time, policy.cooldown_ms, policy.chosen_daily_attempts) : this.boardNextAllowed(scope);
+    const next = nextScopedAttempt?.() ?? nextAttempt(this.store.list<Attempt>("http_attempt").filter(a => a.source === source), time, policy.cooldown_ms, policy.chosen_daily_attempts);
     if (time < next) throw new SourceError("SOURCE_COOLDOWN_OR_QUOTA", "deferred_quota", new Date(next).toISOString());
     const attempt: Attempt = { id: id(), source, at: time, outcome: "attempting", ...(scope === null ? {} : { scope }) };
     this.store.insert("http_attempt", attempt);

@@ -78,6 +78,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (path === "/api/sources") return json({ admitted: search.status(), disabled: disabledSources });
       if (path === "/api/schedules") return json(schedules.list());
       if (path === "/api/watched-boards") return json(boards.list());
+      if (path === "/api/radar/notifications") return json(boards.notifications.settings());
       if (path === "/api/job-alerts") return json(boards.alerts());
       if (path === "/api/search-presets") return json(search.presets());
       if (path === "/api/outcomes") {
@@ -176,6 +177,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         else if (parts[1] === "jobs" && parts[3] === "duplicate-decisions" && parts.length === 4) value = w.duplicateDecision(parts[2]!, input);
         else if (path === "/api/schedules") value = schedules.save(input);
         else if (path === "/api/watched-boards") value = boards.save(input);
+        else if (path === "/api/radar/notifications") value = boards.notifications.save(input);
         else if (parts[1] === "job-alerts" && parts[3] === "read" && parts.length === 4) value = boards.read(decodeURIComponent(parts[2]!));
         else if (path === "/api/search-presets") value = search.savePreset(input);
         else if (path === "/api/artifacts") value = documents.create(input);
