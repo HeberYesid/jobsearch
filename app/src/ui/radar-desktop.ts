@@ -1,9 +1,9 @@
-import type { JobAlert } from "../services/watched-boards";
+import type { AlertDetail } from "../services/watched-boards";
 
 const preference = "jobsearch.radar.desktop";
 const seenKey = "jobsearch.radar.desktop.seen";
 const maxAge = 10 * 60_000;
-type Alert = JobAlert & { title: string; company: string | null };
+type Alert = Pick<AlertDetail, "id" | "detected_at" | "read_at" | "kind" | "title" | "company" | "salary" | "link">;
 
 export const desktopAvailable = () => typeof Notification !== "undefined";
 export const desktopEnabled = () => desktopAvailable() && Notification.permission === "granted" && localStorage.getItem(preference) !== null;
@@ -34,9 +34,13 @@ export function startDesktopRadar(load: () => Promise<Alert[]>) {
         for (const alert of alerts) {
           const key = `${alert.id}:${alert.detected_at}`, time = Date.parse(alert.detected_at);
           if (alert.read_at || time <= since || seen.has(key)) continue;
-          new Notification(alert.kind === "reopened" ? "Vacante reaparecida" : "Nueva vacante vigilada", {
-            body: `${alert.title}${alert.company ? ` · ${alert.company}` : ""}`, tag: key,
+          const notification = new Notification(alert.kind === "reopened" ? "Vacante reaparecida" : "Nueva vacante vigilada", {
+            body: [alert.title, alert.company, alert.salary, alert.link].filter(Boolean).join("\n"), tag: key,
           });
+          if (alert.link?.startsWith("https://")) notification.onclick = () => {
+            window.open(alert.link!, "_blank", "noopener,noreferrer");
+            notification.close();
+          };
           seen.set(key, time);
         }
         localStorage.setItem(seenKey, JSON.stringify([...seen]));

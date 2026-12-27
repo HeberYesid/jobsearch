@@ -19,6 +19,7 @@ import { reportModel, renderReportHtml } from "../services/report";
 import { marketEvidence, marketJobSkills, marketReport } from "../services/market";
 import type { MarketCollection } from "../services/market-collection";
 import type { WatchedBoards } from "../services/watched-boards";
+import { radarCatalog } from "../services/radar-catalog";
 import { hiringContact } from "../services/hiring-contacts";
 import { jobMatch, setMatchDisposition } from "../services/automatic-matching";
 import { todayInbox } from "../services/today";
@@ -81,6 +82,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (path === "/api/sources") return json({ admitted: search.status(), disabled: disabledSources });
       if (path === "/api/schedules") return json(schedules.list());
       if (path === "/api/watched-boards") return json(boards.list());
+      if (path === "/api/radar/catalog") return json(radarCatalog);
       if (path === "/api/radar/notifications") return json(boards.notifications.settings());
       if (path === "/api/job-alerts") return json(boards.alerts());
       if (path === "/api/search-presets") return json(search.presets());

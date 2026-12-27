@@ -3,6 +3,7 @@ import type { Job } from "../domain/jobs";
 import { calendarDay, zonedInstant } from "../services/recency";
 import { guardPosting } from "../services/posting-guard";
 import type { SourceJob } from "./adapters";
+import { boardSalary } from "./board-salary";
 
 const boardSlug = /^[a-z\d][a-z\d_-]{0,99}$/i;
 const postingId = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
@@ -28,7 +29,7 @@ type AshbyJob = SourceJob & {
 
 const colombia = /\b(?:colombia|colômbia)\b/i;
 const broaderRegion = /\b(?:latam|latin america|am[eé]rica latina|latinoam[eé]rica|worldwide|global remote|anywhere in the world)\b/i;
-const outsideColombia = /\b(?:u\.?s\.?a?|united states|estados unidos|canada|m[eé]xico|brazil|brasil|argentina|chile|per[uú]|india|uk|united kingdom|spain|espa[ñn]a|emea|europe|europa|apac)(?=$|[\s),;/-])/i;
+const outsideColombia = /\b(?:u\.?s\.?a?|united states|estados unidos|canada|m[eé]xico|brazil|brasil|argentina|chile|per[uú]|india|uk|united kingdom|spain|espa[ñn]a|emea|europe|europa|apac)(?=$|[\s.),;/-])/i;
 const includesColombia = (scope: string) => colombia.test(scope) || (broaderRegion.test(scope) && !outsideColombia.test(scope));
 
 export function colombiaEligibility(locations: string[], description: string, mode: Job["work_mode"]): AshbyJob["colombia_eligibility"] {
@@ -39,7 +40,7 @@ export function colombiaEligibility(locations: string[], description: string, mo
   if (mode === "onsite" || mode === "hybrid") {
     if (mode === "hybrid") return "incompatible";
     if (locations.some(location => /\bc[uú]cuta\b/i.test(location))) return "compatible";
-    return locations.some(location => /\b(?:bogot[aá]|medell[ií]n|cali)(?=$|[\s),;/-])/i.test(location) || outsideColombia.test(location)) ? "incompatible" : "unknown";
+    return locations.some(location => /\b(?:bogot[aá]|medell[ií]n|cali)(?=$|[\s.),;/-])/i.test(location) || outsideColombia.test(location)) ? "incompatible" : "unknown";
   }
   if (mode === "remote" && (scope.some(includesColombia) || locations.some(includesColombia))) return "compatible";
   if (locations.some(location => outsideColombia.test(location)) && !locations.some(includesColombia)) return "incompatible";
@@ -73,7 +74,7 @@ export function ashbyJobs(slug: string, value: unknown): AshbyJob[] {
     const locations = [location, row.address ? country(object(row.address).postalAddress) : "", ...secondary.sort()].filter((item): item is string => !!item);
     const work_mode = row.workplaceType === "Remote" ? "remote" : row.workplaceType === "Hybrid" ? "hybrid" : row.workplaceType === "OnSite" ? "onsite" : undefined;
     const posted_at = typeof row.publishedAt === "string" && (Number.isFinite(zonedInstant(row.publishedAt)) || calendarDay(row.publishedAt)) ? row.publishedAt : null;
-    jobs.push({ source_id, title, company: null, url: url.href, apply_url: apply.href, text: description, location, salary: null, posted_at,
+    jobs.push({ source_id, title, company: null, url: url.href, apply_url: apply.href, text: description, location, salary: boardSalary(undefined, description), posted_at,
       publication_basis: "latest", work_mode, colombia_eligibility: colombiaEligibility(locations, description, work_mode),
       location_restrictions: [...new Set(locations)].slice(0, 20).map(location => location.slice(0, 300)),
       language: /\b(responsabilidades|requisitos|postula|postular|ubicaci[oó]n)\b/i.test(description) ? "es" : "en",

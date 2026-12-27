@@ -6,6 +6,7 @@ import { Workspace } from "./services/workspace";
 import { SearchCoordinator } from "./services/search";
 import { Schedules } from "./services/schedules";
 import { WatchedBoards } from "./services/watched-boards";
+import { RadarNotifications } from "./services/radar-notifications";
 import type { Transport } from "./acquisition/http";
 
 // A foreground server already checks due searches. Never remove its lock.
@@ -18,7 +19,8 @@ function hasLiveOwner(directory: string) {
   } catch { return false; }
 }
 
-export async function runBackground(directory: string, options: { clock?: () => number; fetch?: Transport } = {}) {
+export async function runBackground(directory: string, options: { clock?: () => number; fetch?: Transport;
+  notificationTransport?: Transport; notificationEnv?: NodeJS.ProcessEnv } = {}) {
   let store: Store;
   try { store = new Store(directory); }
   catch (error) {
@@ -28,7 +30,8 @@ export async function runBackground(directory: string, options: { clock?: () => 
   try {
     const workspace = new Workspace(store, options.clock);
     const search = new SearchCoordinator(workspace, options);
-    const schedules = new Schedules(store, search, options.clock, new WatchedBoards(workspace, search, options.clock));
+    const notifications = new RadarNotifications(store, options.notificationTransport ?? options.fetch, options.notificationEnv, options.clock);
+    const schedules = new Schedules(store, search, options.clock, new WatchedBoards(workspace, search, options.clock, notifications));
     try { await schedules.tick(); }
     finally { await schedules.close(); }
     return "checked";

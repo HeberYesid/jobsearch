@@ -2,6 +2,7 @@ import { AppError, hash, object, strings, text } from "../contracts";
 import { SourceError, type SourceSnapshot } from "../acquisition/http";
 import { parseWatchedSource, watchedPolicy, type BoardProvider } from "../acquisition/watched-sources";
 import { RadarNotifications } from "./radar-notifications";
+import { jobMatch } from "./automatic-matching";
 import type { Application, ApplicationEvent } from "../domain/applications";
 import { effectiveEvents } from "../domain/applications";
 import type { Job } from "../domain/jobs";
@@ -27,6 +28,7 @@ export type WatchedBoard = {
 };
 type WatchedPosting = { id: string; vacancy_id: string; fingerprint: string; [key: string]: unknown };
 export type JobAlert = { id: string; vacancy_id: string; detected_at: string; read_at: string | null; kind?: "new" | "reopened"; [key: string]: unknown };
+export type AlertDetail = ReturnType<WatchedBoards["detail"]>;
 
 export class WatchedBoards {
   constructor(private w: Workspace, private search: SearchCoordinator, private clock = Date.now,
@@ -73,7 +75,7 @@ export class WatchedBoards {
         if (!current.enabled) return this.finish(current, "canceled");
         if (snapshot.from_cache) return this.finish(current, "cached");
         const result = this.w.store.atomic(() => {
-          let newAlerts = 0;
+          const newAlerts: JobAlert[] = [];
           const knownAlerts = new Map(this.w.store.list<JobAlert>("job_alert").map(alert => [this.w.canonicalJobId(alert.vacancy_id), alert]));
           const unavailable = this.unavailable(), signals = new Map<string, BoardSignal>(), alerted = new Set<string>();
           const previous = current.last_snapshot_id && this.w.store.get<SourceSnapshot<string>>("source_cache", current.last_snapshot_id);
@@ -116,15 +118,16 @@ export class WatchedBoards {
             if (existing) this.w.store.update("job_alert", alert);
             else this.w.store.insert("job_alert", alert, canonical);
             alerted.add(canonical);
-            newAlerts++;
+            newAlerts.push(alert);
           }
           const ordered = [...signals.values()].sort((a, b) => Number(b.signals.includes("reopened")) - Number(a.signals.includes("reopened")) ||
             Number(b.signals.includes("changed")) - Number(a.signals.includes("changed")));
-          return this.finish({ ...current, last_snapshot_id: snapshot.id, last_complete_at: snapshot.fetched_at, count: snapshot.jobs.length,
-            signals: ordered.slice(0, 30), signal_count: ordered.length }, "success", null, newAlerts);
+          const result = this.finish({ ...current, last_snapshot_id: snapshot.id, last_complete_at: snapshot.fetched_at, count: snapshot.jobs.length,
+            signals: ordered.slice(0, 30), signal_count: ordered.length }, "success", null, newAlerts.length);
+          return { result, newAlerts };
         });
-        await this.notifications.send(result.new_alerts);
-        return result;
+        await this.notifications.send(result.newAlerts.map(alert => this.publicDetail(alert)));
+        return result.result;
       });
     } catch (error) {
       if (error instanceof AppError && ["SEARCH_BUSY", "SERVICE_STOPPING"].includes(error.code)) throw error;
@@ -178,10 +181,23 @@ export class WatchedBoards {
         grouped.read_at ??= alert.read_at;
       }
     }
-    return [...groups.values()].sort((a, b) => b.detected_at.localeCompare(a.detected_at) || a.id.localeCompare(b.id)).map(alert => {
-      const { title, company } = this.w.job(alert.vacancy_id);
-      return { ...alert, title, company };
-    });
+    return [...groups.values()].sort((a, b) => b.detected_at.localeCompare(a.detected_at) || a.id.localeCompare(b.id))
+      .map(alert => this.detail(alert));
+  }
+
+  private publicDetail(alert: JobAlert) {
+    const { title, company, salary, source_url, url, colombia_eligibility } = this.w.job(alert.vacancy_id);
+    let link: string | null = null;
+    const candidate = source_url ?? url;
+    if (candidate) {
+      const parsed = new URL(candidate);
+      if (parsed.protocol === "https:" && !parsed.username && !parsed.password && !parsed.port) link = parsed.href;
+    }
+    return { title, company, salary, link, colombia_eligibility };
+  }
+
+  detail(alert: JobAlert) {
+    return { ...alert, ...this.publicDetail(alert), ...jobMatch(this.w, alert.vacancy_id) };
   }
 
   read(alertId: string) {
