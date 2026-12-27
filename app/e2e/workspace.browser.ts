@@ -86,7 +86,7 @@ test("una vacante conecta la coincidencia, los contactos y la preparación con e
   await page.getByText("Documentos, historial y avances", { exact: true }).click();
   await expect(page.getByText("Preparar formulario externo", { exact: true })).toBeVisible();
   await navigate("search");
-  await expect(page.getByText(/tableros públicos de Ashby, Greenhouse y Lever/)).toBeVisible();
+  await expect(page.getByText(/tableros públicos de Ashby, Greenhouse, Lever y Workable/)).toBeVisible();
   await navigate("outcomes");
   await expect(page.getByRole("heading", { name: "Informe semanal" })).toBeVisible();
   expect(errors).toEqual([]);

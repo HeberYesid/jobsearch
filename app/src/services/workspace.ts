@@ -317,7 +317,8 @@ export class Workspace {
       timezone_restrictions: listField(input.timezone_restrictions, "timezone_restrictions"),
       attribution: text(input.attribution, "attribution", true, 500) || null,
       ...(provenance ? { source_record_id: provenance.recordId, source_snapshot_id: provenance.snapshotId, fetched_at: provenance.fetchedAt } : {}),
-      ...((!provenance || ["himalayas", "caseware", "jeeves"].includes(provenance.source)) && input.work_mode ? { work_mode: choice(input.work_mode, ["remote", "hybrid", "onsite"] as const) } : {}),
+      ...(((!provenance && ["remote", "hybrid", "onsite"].some(mode => mode === input.work_mode)) ||
+        provenance && ["himalayas", "caseware", "jeeves"].includes(provenance.source) && input.work_mode) ? { work_mode: choice(input.work_mode, ["remote", "hybrid", "onsite"] as const) } : {}),
       ...(ashby || provenance?.source === "workable" ? { publication_basis: "latest" as const } : {}),
       ...(ashby || watched ? {
         work_mode: input.work_mode === undefined ? undefined : choice(input.work_mode, ["remote", "hybrid", "onsite"] as const),
