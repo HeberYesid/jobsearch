@@ -12,6 +12,9 @@ import type { SearchRun } from "../services/search";
 import type { Schedule } from "../services/schedules";
 import type { DailyDigest } from "../services/daily-digest";
 import type { HiringContactResult } from "../services/hiring-contacts";
+import type { AutoMatch } from "../domain/automatic-matching";
+import type { MatchDisposition } from "../services/automatic-matching";
+import { matchingPanel } from "./automatic-matching";
 import type { TodayItem } from "../services/today";
 import type { BoardResult, JobAlert, WatchedBoard } from "../services/watched-boards";
 import type { Artifact } from "../services/documents";
@@ -257,7 +260,7 @@ async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
   if (focusResults) results.focus();
 }
 async function jobDetail(jobId: string) {
-  const { job, observations, dates } = await api<{ job: Job; observations: Job[]; dates?: JobDates }>(`jobs/${jobId}`);
+  const { job, observations, dates, match, disposition } = await api<{ job: Job; observations: Job[]; dates?: JobDates; match: AutoMatch; disposition: MatchDisposition }>(`jobs/${jobId}`);
   const panel = document.querySelector<HTMLElement>("#job-detail")!; panel.classList.remove("detail-empty");
   document.querySelector(".split")?.classList.add("has-selection");
   document.querySelectorAll<HTMLButtonElement>(".job-row").forEach(row => { if (row.dataset.jobId === jobId) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current"); });
@@ -313,7 +316,10 @@ async function jobDetail(jobId: string) {
   }
   reading.append(el("h3", "Publicación"), publication);
   actions.append(button("Networking de la vacante", () => show("networking", true, { networkingVacancyId: job.id })));
-  panel.append(facts, availabilityLabel, actions, reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
+  panel.append(facts, availabilityLabel, actions, matchingPanel(match, disposition, async value => {
+    await api(`jobs/${job.id}/match-disposition`, { disposition: value });
+    if (panel.isConnected) await jobDetail(job.id);
+  }), reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
   heading.focus({ preventScroll: true });
   if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
   if (job.language_status === "pending_review") {
@@ -1147,6 +1153,10 @@ async function today() {
         card.append(list);
       } else card.append(el("p", empty));
     }
+    card.append(matchingPanel(item.match, item.disposition, async value => {
+      await api(`jobs/${item.id}/match-disposition`, { disposition: value });
+      if (card.isConnected) await today();
+    }, true));
     card.append(el("p", item.deadline ? "Cierre: " + displayTime(item.deadline) + " (Bogotá)." : "Cierre sin fecha publicada."),
       button("Revisar vacante", async () => { await show("jobs"); await jobDetail(item.id); }));
     root.append(card);

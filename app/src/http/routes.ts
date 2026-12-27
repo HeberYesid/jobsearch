@@ -20,6 +20,7 @@ import { marketEvidence, marketJobSkills, marketReport } from "../services/marke
 import type { MarketCollection } from "../services/market-collection";
 import type { WatchedBoards } from "../services/watched-boards";
 import { hiringContact } from "../services/hiring-contacts";
+import { jobMatch, setMatchDisposition } from "../services/automatic-matching";
 import { todayInbox } from "../services/today";
 import { Networking } from "../services/networking";
 import { dailyDigest } from "../services/daily-digest";
@@ -125,7 +126,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (parts[1] === "jobs" && parts[3] === "hiring-contact" && parts.length === 4) return json(hiringContact(w, parts[2]!));
       if (parts[1] === "jobs" && parts.length === 3) {
         const job = w.job(parts[2]!);
-        return json({ job, observations: w.observations(job.id), dates: w.jobDates([job.id]).get(job.id) });
+        return json({ job, ...jobMatch(w, job.id), observations: w.observations(job.id), dates: w.jobDates([job.id]).get(job.id) });
       }
       if (parts[1] === "applications" && parts.length === 3) return json({ application: w.application(parts[2]!), timeline: w.timeline(parts[2]!) });
       if (parts[1] === "applications" && parts[3] === "readiness" && parts.length === 4) return json(documents.readiness(parts[2]!));
@@ -170,6 +171,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         else if (parts[0] === "api" && parts[1] === "networking" && parts[2] === "contacts" && parts[4] === "conversations" && parts.length === 5) value = new Networking(w).log(parts[3]!, input);
         else if (path === "/api/market/settings") value = market.save(input);
         else if (path === "/api/contact") value = w.saveContact(input);
+        else if (parts[1] === "jobs" && parts[3] === "match-disposition" && parts.length === 4) value = setMatchDisposition(w, parts[2]!, input.disposition);
         else if (parts[1] === "jobs" && parts[3] === "language-review" && parts.length === 4) value = w.reviewJobLanguage(parts[2]!, input.language);
         else if (parts[1] === "jobs" && parts[3] === "duplicate-decisions" && parts.length === 4) value = w.duplicateDecision(parts[2]!, input);
         else if (path === "/api/schedules") value = schedules.save(input);

@@ -1,13 +1,15 @@
 import type { Application } from "../domain/applications";
 import type { Job } from "../domain/jobs";
 import type { Evaluation } from "../domain/matching";
-import { eligible, type Profile } from "../domain/profile";
-import { extractMarketSkills, foldMarketText } from "./market-skills";
+import { automaticMatch, type AutoMatch } from "../domain/automatic-matching";
+import { matchingProfile, matchDispositions, type MatchDisposition } from "./automatic-matching";
+import { foldMarketText } from "./market-skills";
 import type { Workspace } from "./workspace";
 
 export type TodayItem = {
   id: string; title: string; company: string | null; deadline: string | null;
   recommended: boolean; reasons: string[]; supported: string[]; pending: string[];
+  match: AutoMatch; disposition: MatchDisposition;
 };
 
 const usa = "(?:u\\.?s\\.?(?:a\\.?)?|ee\\.?\\s*uu\\.?|united states|estados unidos)";
@@ -31,18 +33,10 @@ function hiringLocation(job: Job, description: string, residence: string, evalua
 }
 
 export function todayInbox(w: Workspace, asOf = Date.now()): TodayItem[] {
-  const profile = w.store.list<Profile>("profile").at(-1);
+  const profile = matchingProfile(w);
+  const dispositions = matchDispositions(w);
   const prefs = profile?.approved ? profile.preferences : {};
   const residence = normalized(String(prefs.residence ?? ""));
-  const target = normalized(String(prefs.target ?? ""));
-  const skills = new Set<string>();
-  if (profile) for (const lang of ["es", "en"] as const) {
-    for (const claim of eligible(profile, lang).usable) {
-      for (const mention of extractMarketSkills("", claim.variants[lang]!)) {
-        if (mention.category === "technical") skills.add(mention.skill);
-      }
-    }
-  }
   const handled = new Set(w.store.list<Application>("application").map(a => w.canonicalJobId(a.vacancy_id)));
   const latest = new Map(w.store.list<Evaluation>("evaluation").map(e => [e.vacancy_id, e]));
   const feedback = new Map(w.store.list("quality_review").map(r => [r.evaluation_id, r.label]));
@@ -51,6 +45,8 @@ export function todayInbox(w: Workspace, asOf = Date.now()): TodayItem[] {
   const descriptions = new Map(w.store.marketJobTexts(jobs.map(job => job.id)).map(row => [row.id, row.description]));
   for (const job of jobs) {
     if (job.canonical_id || handled.has(job.id) || job.verification === "closed_observed" || job.verification === "unavailable") continue;
+    const disposition = dispositions.get(job.id) ?? "undecided";
+    if (disposition === "dismissed") continue;
     const deadline = job.expires_at ? Date.parse(job.expires_at) : NaN;
     if (deadline <= asOf) continue;
     const saved = latest.get(job.id);
@@ -71,21 +67,23 @@ export function todayInbox(w: Workspace, asOf = Date.now()): TodayItem[] {
     const pending = results.filter(r => r.outcome !== "supported" && r.outcome !== "not_applicable")
       .sort((a, b) => Number(b.priority === "required") - Number(a.priority === "required")).map(r => r.text);
     const recommended = evaluation?.tier === "recommended" && (!decision || decision === "recommended") && location === "confirmed";
-    const matchesTarget = !!target && (" " + normalized(job.title) + " ").includes(" " + target + " ");
-    const matched = skills.size ? extractMarketSkills(job.title, description).filter(s => skills.has(s.skill)) : [];
+    const match = automaticMatch(job, profile);
+    if (match.blocked) continue;
     const reasons: string[] = [];
     if (recommended) reasons.push("El cargo y los requisitos obligatorios pasaron tu revisión.");
-    if (matchesTarget) reasons.push("El título coincide con tu objetivo de búsqueda.");
-    if (matched.length) reasons.push("El anuncio y tu perfil aprobado mencionan " + matched.map(s => s.label).join(", ") + ".");
+    if (match.preferences.target) reasons.push("El título coincide con tu objetivo de búsqueda.");
     if (!reasons.length) reasons.push(evaluation ? "Ya revisaste requisitos de esta vacante." : "Vacante guardada pendiente de evaluación.");
     if (!evaluation || evaluation.requirement_inventory_status !== "reviewed_for_decision") pending.unshift("Revisar los requisitos con tu perfil actual.");
     if (location === "unknown") pending.unshift("Confirmar el país desde el que se puede trabajar.");
     const item: TodayItem = { id: job.id, title: job.title, company: job.company, deadline: Number.isFinite(deadline) ? job.expires_at! : null,
-      recommended, reasons, supported, pending: [...new Set(pending)] };
-    candidates.push({ item, matchesTarget, skillCount: matched.length, deadline: Number.isFinite(deadline) ? deadline : Infinity, captured: job.captured_at });
+      recommended, reasons, supported, pending: [...new Set(pending)], match, disposition };
+    candidates.push({ item, deadline: Number.isFinite(deadline) ? deadline : Infinity, captured: job.captured_at });
   }
   candidates.sort((a, b) => Number(b.item.recommended) - Number(a.item.recommended)
-    || Number(b.matchesTarget) - Number(a.matchesTarget) || b.item.supported.length - a.item.supported.length
-    || b.skillCount - a.skillCount || a.deadline - b.deadline || b.captured.localeCompare(a.captured) || a.item.id.localeCompare(b.item.id));
+    || Number(b.item.disposition === "saved") - Number(a.item.disposition === "saved")
+    || Number(b.item.match.preferences.target) - Number(a.item.match.preferences.target)
+    || (a.item.match.preferences.modality ?? Infinity) - (b.item.match.preferences.modality ?? Infinity)
+    || (b.item.match.score ?? 0) - (a.item.match.score ?? 0)
+    || b.item.supported.length - a.item.supported.length || a.deadline - b.deadline || b.captured.localeCompare(a.captured) || a.item.id.localeCompare(b.item.id));
   return candidates.slice(0, 5).map(c => c.item);
 }
