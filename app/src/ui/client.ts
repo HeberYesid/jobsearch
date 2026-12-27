@@ -19,6 +19,8 @@ import { initializeTheme } from "./theme";
 import { displayTime, disclosure, el } from "./elements";
 import { createMarketApi } from "./market-api";
 import { marketView, jobSkillsView } from "./market";
+import { analyticsView } from "./application-analytics";
+import type { applicationAnalytics } from "../services/application-analytics";
 
 import { networkingView } from "./networking";
 
@@ -309,7 +311,7 @@ async function jobDetail(jobId: string) {
     } else if (paragraph) publication.append(el("p", paragraph));
   }
   reading.append(el("h3", "Publicación"), publication);
-  actions.append(button("Networking de la vacante", () => show("networking", true, job.id)));
+  actions.append(button("Networking de la vacante", () => show("networking", true, { networkingVacancyId: job.id })));
   panel.append(facts, availabilityLabel, actions, reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
   heading.focus({ preventScroll: true });
   if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
@@ -682,8 +684,9 @@ async function applications(page = 0) {
     select(eventForm, "type", "Tipo de avance", ["note", "ready_for_review", "ready_to_submit", "reply", "interview", "interview_round", "offer", "rejected", "withdrawn", "closed_without_submission"].map(s => [s, label(s)]));
     field(eventForm, "notes", "Motivo o detalle", "textarea", true); field(eventForm, "occurred_at", "Cuándo ocurrió (obligatorio para resultados)", "datetime-local"); panel.append(disclosure("Registrar un avance o resultado", eventForm));
     if (!["submitted", "interview", "offer", "rejected", "withdrawn", "closed_without_submission"].includes(a.stage)) {
-      const sent = form("Confirmar envío completado", "Registrar envío completado", async d => { await api(`applications/${a.id}/events`, { type: "submitted", key: crypto.randomUUID(), artifact_ids: d.getAll("artifact_id").map(String), asserted_completed: d.has("completed"), occurred_at: new Date(String(d.get("occurred_at"))).toISOString(), notes: String(d.get("notes")) }); await applications(); status.textContent = "Envío registrado según tu confirmación."; });
-      for (const artifact of await api<Artifact[]>(`artifacts?application_id=${a.id}`)) if (artifact.kind !== "interview_notes") { const choice = checkbox(sent, "artifact_id", `Usé este documento: ${artifact.kind}, versión ${artifact.version}`); choice.value = artifact.id; }
+      const sent = form("Confirmar envío completado", "Registrar envío completado", async d => { await api(`applications/${a.id}/events`, { type: "submitted", key: crypto.randomUUID(), artifact_ids: d.getAll("artifact_id").map(String), external_cv_version: String(d.get("external_cv_version")), asserted_completed: d.has("completed"), occurred_at: new Date(String(d.get("occurred_at"))).toISOString(), notes: String(d.get("notes")) }); await applications(); status.textContent = "Envío registrado según tu confirmación."; });
+      for (const artifact of await api<Artifact[]>(`artifacts?application_id=${a.id}`)) if (artifact.kind !== "interview_notes") { const choice = checkbox(sent, "artifact_id", `Usé este documento: ${artifact.kind}, versión ${artifact.version}${artifact.kind === "cv" ? ` · ${artifact.file_hash.slice(0, 12)}` : ""}`); choice.value = artifact.id; }
+      field(sent, "external_cv_version", "Versión del CV externo enviado (opcional si no seleccionas un CV guardado)", "text");
       field(sent, "occurred_at", "Fecha y hora del envío", "datetime-local", true); field(sent, "notes", "Método y referencia del envío", "textarea", true); checkbox(sent, "completed", "Confirmo que completé el envío al empleador.", true); panel.append(disclosure("Ya completé el envío", sent));
     }
     for (const child of Array.from(panel.childNodes)) if (!summaryNodes.includes(child)) contents.append(child);
@@ -1061,21 +1064,17 @@ async function outcomeView() {
   field(f, "from", "Envíos desde (opcional)", "datetime-local"); field(f, "to", "Envíos hasta (opcional)", "datetime-local");
   field(f, "maturity", "Días para distinguir una postulación reciente (criterio de reporte)", "text", true, "14"); root.append(f, output);
   async function render(days: number, from = "", to = "") {
-    const query = new URLSearchParams({ maturity_days: String(days) }); if (from) query.set("from", new Date(from).toISOString()); if (to) query.set("to", new Date(to).toISOString());
-    type Group = { key: string; submitted: number; replied: number; interviewed: number; offered: number; response_rate: { numerator: number; denominator: number; percent: number | null } };
-    const report = await api<{ counts: Record<string, number>; as_of: string; maturity_days: number; response_rate: { numerator: number; denominator: number; percent: number | null }; pending_recent: number; submitted: unknown[]; by_source: Group[]; by_role: Group[]; by_language: Group[]; by_document_version: Group[] }>(`outcomes?${query}`);
+    const query = new URLSearchParams({ maturity_days: String(days), analytics: "1" }); if (from) query.set("from", new Date(from).toISOString()); if (to) query.set("to", new Date(to).toISOString());
+    const report = await api<{ counts: Record<string, number>; as_of: string; maturity_days: number; response_rate: { numerator: number; denominator: number; percent: number | null }; pending_recent: number; submitted: unknown[]; analytics: ReturnType<typeof applicationAnalytics> }>(`outcomes?${query}`);
     const names: Record<string, string> = { discovered: "Vacantes guardadas", reviewed: "Evaluaciones valoradas", saved: "Postulaciones guardadas", preparing: "En preparación", submitted: "Enviadas en el periodo", replied: "Con respuesta registrada", interviewed: "Postulaciones con entrevista", interview_rounds: "Rondas de entrevista", offered: "Con oferta", rejected: "Con rechazo registrado" };
     const table = el("table"), caption = el("caption", "Estado y resultados registrados"); table.append(caption);
     const body = el("tbody"); for (const [key, value] of Object.entries(report.counts)) { const row = el("tr"), heading = el("th", names[key] ?? key); heading.scope = "row"; row.append(heading, el("td", String(value))); body.append(row); } table.append(body);
     output.replaceChildren(el("h2", "Resultados registrados"), el("p", `Observados hasta ${displayTime(report.as_of)}. Cohorte de envíos: ${from || "sin inicio limitado"} a ${to || "la fecha de observación"}. Ventana elegida: ${report.maturity_days} días.`), table,
       el("p", `Respuestas: ${report.response_rate.numerator}/${report.response_rate.denominator}${report.response_rate.percent === null ? ". Muestra sin envíos registrados." : ` (${report.response_rate.percent.toFixed(1)}%).`}`),
       el("p", `Envíos recientes pendientes: ${report.pending_recent}. El silencio no se interpreta como rechazo.`),
-      el("p", "Las vacantes y preparaciones son conteos actuales. Los documentos enviados solo se vinculan cuando los seleccionas al registrar un envío; sin selección, quedan sin conocer. Los grupos por documento pueden solaparse. Estos conteos no demuestran que la herramienta haya causado más entrevistas."),
+      el("p", "Las vacantes y preparaciones son conteos actuales. Selecciona los documentos que realmente usaste al registrar un envío."),
       disclosure("Detalle de la muestra", jsonView(report.submitted)), button("Exportar informe JSON", () => download("outcomes.json", JSON.stringify(report, null, 2))), anchor("/api/report?format=html", "Abrir informe HTML local"));
-    for (const [caption, rows] of [["Por fuente", report.by_source], ["Por cargo", report.by_role], ["Por idioma", report.by_language], ["Por versión declarada en el envío", report.by_document_version]] as [string, Group[]][]) {
-      const table = el("table"); table.append(el("caption", caption)); const head = el("tr"); for (const name of ["Grupo", "Envíos", "Respuestas", "Entrevistas", "Ofertas"]) { const cell = el("th", name); cell.scope = "col"; head.append(cell); } const thead = el("thead"); thead.append(head); table.append(thead);
-      const body = el("tbody"); for (const row of rows) { const tr = el("tr"); for (const value of [row.key === "not_recorded" ? "Versión sin registrar" : row.key, row.submitted, `${row.replied}/${row.submitted}`, row.interviewed, row.offered]) tr.append(el("td", String(value))); body.append(tr); } table.append(body); output.append(disclosure(caption, ...(rows.length ? [table] : [el("p", "Todavía no hay envíos registrados en esta cohorte.")])));
-    }
+    output.append(analyticsView(report.analytics, month => { void show("market", true, { marketGapMonth: month }); }, () => { void show("applications"); }));
     const quality = await api<{ labeled_evaluations: number; unknown_labels: number; recommended_false_positive_rate: { numerator: number; denominator: number }; missing_fact_rate: { numerator: number; denominator: number }; duplicate_decisions: unknown; sources: unknown[] }>("quality");
     output.append(disclosure("Calidad de las recomendaciones y fuentes", el("p", `Evaluaciones valoradas por ti: ${quality.labeled_evaluations}; sin juicio confirmado: ${quality.unknown_labels}. Recomendaciones que marcaste como no relevantes: ${quality.recommended_false_positive_rate.numerator}/${quality.recommended_false_positive_rate.denominator}. Requisitos con información desconocida o contradictoria: ${quality.missing_fact_rate.numerator}/${quality.missing_fact_rate.denominator}.`), el("p", "Estas valoraciones describen tu utilidad percibida. No son una medida de precisión independiente ni de probabilidad de contratación. Los requisitos usan la última evaluación guardada de cada vacante, que puede necesitar actualización."), jsonView({ duplicates: quality.duplicate_decisions, sources: quality.sources }), button("Exportar informe de calidad", () => download("quality.json", JSON.stringify(quality, null, 2)))));
   }
@@ -1141,9 +1140,9 @@ async function today() {
   }
 }
 
-async function show(view: string, focusHeading = true, networkingVacancyId?: string) {
-  const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); })], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
-  views.networking = ["Networking", () => networkingView(root, api, networkingVacancyId)];
+async function show(view: string, focusHeading = true, context: { marketGapMonth?: string; networkingVacancyId?: string } = {}) {
+  const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); }, context.marketGapMonth)], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
+  views.networking = ["Networking", () => networkingView(root, api, context.networkingVacancyId)];
   views.today = ["Hoy", today];
   const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;
   document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });

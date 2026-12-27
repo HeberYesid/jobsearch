@@ -181,7 +181,12 @@ export class Workspace {
     if (type === "submitted" && ["submitted", "interview", "offer", "rejected"].includes(a.stage)) throw new AppError("ALREADY_SUBMITTED", "El envío ya está registrado.", 409);
     if (["saved", "preparing", "ready_for_review", "ready_to_submit"].includes(type) && ["submitted", "interview", "offer", "rejected", "withdrawn", "closed_without_submission"].includes(a.stage)) throw new AppError("INVALID_TRANSITION");
     const artifactIds = type === "submitted" ? strings(input.artifact_ids ?? []) : [];
-    if (artifactIds.some(aid => this.store.get("artifact", aid)?.application_id !== a.id)) throw new AppError("INVALID_SUBMISSION_ARTIFACT");
+    const submittedArtifacts = artifactIds.map(aid => this.store.get("artifact", aid));
+    if (submittedArtifacts.some(artifact => artifact?.application_id !== a.id)) throw new AppError("INVALID_SUBMISSION_ARTIFACT");
+    const externalCvVersion = type === "submitted" ? text(input.external_cv_version, "external_cv_version", true, 100).trim().normalize("NFC") : "";
+    if (externalCvVersion && submittedArtifacts.some(artifact => artifact?.kind === "cv")) {
+      throw new AppError("SUBMISSION_CV_CONFLICT", "Selecciona el CV guardado o indica la versión externa que enviaste.");
+    }
     const event: ApplicationEvent = {
       id: id(), application_id: a.id, type, key, input_hash: hash(input), actor: "candidate",
       occurred_at: input.occurred_at ? instant(input.occurred_at) : now(), recorded_at: now(),
@@ -189,6 +194,7 @@ export class Workspace {
       ...(type === "correction" ? { corrects_event_id: text(input.corrects_event_id, "corrects_event_id") } : {}),
       ...(type === "next_action" ? { due_at: input.due_at ? instant(input.due_at) : null } : {}),
       ...(type === "submitted" ? { artifact_ids: [...new Set(artifactIds)], job_observation_id: this.job(a.vacancy_id).observation_id, profile_version: this.store.list("profile").at(-1)?.id ?? null } : {}),
+      ...(externalCvVersion ? { external_cv_version: externalCvVersion } : {}),
     };
     if (type === "next_action") { a.next_action = text(input.notes, "next_action"); a.due_at = input.due_at ? instant(input.due_at) : null; }
     if ((stages as readonly string[]).includes(type)) a.stage = type as Stage;

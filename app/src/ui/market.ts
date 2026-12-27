@@ -89,7 +89,7 @@ function rankingTable(ranking: MarketRanking, openSkill: (row: MarketRow) => voi
   return { current: current.wrapper, former: former.wrapper };
 }
 
-export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: string) => Promise<void>) {
+export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: string) => Promise<void>, gapMonth?: string) {
   const page = el("div", undefined, "market-view");
   const toolbar = el("div", undefined, "market-toolbar");
   const description = el("p", "Usa las vacantes guardadas y las copias de consultas anteriores, o autoriza una consulta a fuentes públicas para esta actualización.", "muted");
@@ -128,7 +128,9 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
   settingsPanel.className = "market-settings";
   const settingsContent = el("div", undefined, "market-settings-content");
   settingsPanel.append(settingsContent);
-  const selected: MarketFilters = { searchId: "all", category: "technical", missing: false };
+  const selected: MarketFilters = { searchId: "all", category: "technical", missing: !!gapMonth };
+  if (gapMonth) selected.month = gapMonth;
+  missing.checked = selected.missing;
   let request = 0;
   let settings: MarketSettings | undefined;
 

@@ -10,6 +10,7 @@ import { disabledSources } from "../acquisition/registry";
 import type { Schedules } from "../services/schedules";
 import { Documents } from "../services/documents";
 import { outcomes, qualityReport } from "../services/outcomes";
+import { applicationAnalytics } from "../services/application-analytics";
 import { renderPdf, type RenderReport } from "../services/pdf";
 import type { Store } from "../storage/database";
 import { parseSearchRequest } from "../services/search-contract";
@@ -78,7 +79,13 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (path === "/api/watched-boards") return json(boards.list());
       if (path === "/api/job-alerts") return json(boards.alerts());
       if (path === "/api/search-presets") return json(search.presets());
-      if (path === "/api/outcomes") return json(outcomes(w, { ...(url.searchParams.has("from") ? { from: url.searchParams.get("from") } : {}), ...(url.searchParams.has("to") ? { to: url.searchParams.get("to") } : {}), maturity_days: Number(url.searchParams.get("maturity_days") ?? 14) }));
+      if (path === "/api/outcomes") {
+        const report = outcomes(w, {
+          from: url.searchParams.get("from"), to: url.searchParams.get("to"),
+          maturity_days: Number(url.searchParams.get("maturity_days") ?? 14),
+        });
+        return json(url.searchParams.get("analytics") === "1" ? { ...report, analytics: applicationAnalytics(w, report) } : report);
+      }
       if (path === "/api/artifacts") return json(documents.list(text(url.searchParams.get("application_id"), "application_id")).map(artifact => ({ ...artifact, requires_new_draft: documents.requiresNewDraft(artifact) })));
       if (parts[1] === "artifacts" && parts[3] === "renders" && parts.length === 4) return json(w.store.list<RenderReport>("artifact_render").filter(r => r.artifact_id === parts[2]).map(r => ({ ...r, visual_reviews: w.store.list("visual_review").filter(v => v.render_id === r.id) })));
       if (parts[1] === "renders" && parts[3] === "pdf" && parts.length === 4) {
