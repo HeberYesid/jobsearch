@@ -5,6 +5,7 @@ export function outreachDraft(
   vacancy: NetworkingOverview["scope"],
   language: "es" | "en",
   kind: typeof outreachKinds[number],
+  approvedWording?: string,
 ) {
   const es = language === "es";
   const subject = vacancy
@@ -20,5 +21,5 @@ export function outreachDraft(
     referral: `I'd like to learn more about ${subject}. Would you be open to talking about the referral process and whether it might apply to me?`,
   };
   return [es ? `Hola, ${contact.name}:` : `Hi ${contact.name},`, message[kind],
-    es ? "Gracias por tu tiempo." : "Thanks for your time."].join("\n\n");
+    approvedWording, es ? "Gracias por tu tiempo." : "Thanks for your time."].filter(Boolean).join("\n\n");
 }

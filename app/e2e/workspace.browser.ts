@@ -92,6 +92,54 @@ test("una vacante conecta la coincidencia, los contactos y la preparación con e
   expect(errors).toEqual([]);
 });
 
+test("Networking revisa el borrador, conserva la fuente y abre directamente el seguimiento desde Hoy", async ({ page, request }) => {
+  const claim = "Implementé una API para un proyecto académico.";
+  const profile = await request.post("/api/profile/versions", { headers: { "idempotency-key": crypto.randomUUID() }, data: {
+    approved: true, source_summary: "Perfil sintético", preferences: {},
+    evidence: [{ id: "proof", kind: "fixture", reference: "Prueba", locator: "1", excerpt: claim, retain_approved: true }],
+    claims: [{ id: "project", category: "project", context: "academic", contribution: "Implementé la API",
+      status: "confirmed", evidence_status: "declared", evidence_ids: ["proof"], variants: { es: claim }, approved_languages: ["es"] }],
+  } });
+  expect(profile.status()).toBe(201);
+  const outbound: string[] = [];
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, async route => {
+    outbound.push(route.request().url());
+    await route.abort();
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Networking", exact: true }).click();
+  await page.getByText("Añadir contacto", { exact: true }).click();
+  await page.getByLabel("Nombre", { exact: true }).fill("Persona ficticia");
+  await page.getByLabel("Empresa", { exact: true }).fill("Empresa de prueba");
+  await page.getByText("Procedencia del contacto", { exact: true }).click();
+  await page.getByLabel("Enlace de la fuente pública").fill("https://networking.example/team");
+  await page.getByLabel("Fragmento de la fuente pública").fill("Persona ficticia, equipo de la Empresa de prueba.");
+  await page.getByLabel("Siguiente paso", { exact: true }).fill("Revisar el borrador");
+  await page.getByLabel("Recordatorio (hora de Bogotá)").fill("2020-01-02T09:00");
+  await page.getByRole("button", { name: "Guardar contacto" }).click();
+  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Persona ficticia" }) });
+  await expect(card.getByRole("link", { name: "Fuente pública registrada" })).toHaveAttribute("href", "https://networking.example/team");
+  await card.getByText("Borradores de contacto").click();
+  const copy = card.getByRole("button", { name: "Copiar borrador" });
+  const draft = card.getByLabel("Borrador", { exact: true });
+  await card.getByLabel("Proyecto o habilidad aprobada").selectOption("project");
+  await expect(draft).toHaveValue(new RegExp(claim));
+  await expect(copy).toBeDisabled();
+  await card.getByLabel("Revisé este borrador").check();
+  await expect(copy).toBeEnabled();
+  await draft.fill("Borrador modificado.");
+  await expect(copy).toBeDisabled();
+  await card.getByLabel("Idioma").selectOption("en");
+  await expect(draft).toHaveValue(/^Hi Persona ficticia,/);
+  await expect(card.getByLabel("Proyecto o habilidad aprobada")).toHaveText("Sin afirmaciones aprobadas en este idioma");
+  await page.reload();
+  await page.getByRole("button", { name: "Hoy", exact: true }).click();
+  await page.getByRole("button", { name: "Abrir contacto · Persona ficticia" }).click();
+  await expect(card).toBeFocused();
+  await expect(card.getByText("Siguiente paso · Revisar el borrador")).toBeVisible();
+  expect(outbound).toEqual([]);
+});
+
 test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante", async ({ page }) => {
   const title = "Práctica backend de prueba";
   const quote = "Se requiere Python.";

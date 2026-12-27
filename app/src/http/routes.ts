@@ -59,7 +59,10 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
   try {
     if (request.method === "GET") {
       if (path === "/api/networking") return json(new Networking(w).overview(url.searchParams.get("vacancy_id")));
-      if (path === "/api/today") return json({ items: todayInbox(w), digest: dailyDigest(w) });
+      if (path === "/api/today") {
+        const asOf = Date.now();
+        return json({ items: todayInbox(w, asOf), digest: dailyDigest(w), networking_reminders: new Networking(w).reminders(asOf) });
+      }
       if (path === "/api/health") return json({ status: "ready", schema_version: 1 });
       if (path === "/api/market/settings") return json(market.settings());
       if (path === "/api/market" || path === "/api/market/evidence") {

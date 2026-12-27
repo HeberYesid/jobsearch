@@ -17,6 +17,7 @@ import type { AutoMatch } from "../domain/automatic-matching";
 import type { MatchDisposition } from "../services/automatic-matching";
 import { matchingPanel } from "./automatic-matching";
 import type { TodayItem } from "../services/today";
+import type { NetworkingReminder } from "../domain/networking";
 import type { BoardResult, JobAlert, WatchedBoard } from "../services/watched-boards";
 import type { Artifact } from "../services/documents";
 import type { RenderReport } from "../services/pdf";
@@ -1161,9 +1162,20 @@ function digestPanel(digest: DailyDigest) {
   return panel;
 }
 async function today() {
-  const { items, digest } = await api<{ items: TodayItem[]; digest: DailyDigest }>("today");
+  const { items, digest, networking_reminders } = await api<{ items: TodayItem[]; digest: DailyDigest; networking_reminders: NetworkingReminder[] }>("today");
   if (root.dataset.view !== "today") return;
   root.replaceChildren(digestPanel(digest));
+  const reminders = el("section");
+  reminders.append(el("h2", "Seguimientos de networking"));
+  const upcoming = el("ul");
+  for (const reminder of networking_reminders) {
+    const row = el("li");
+    row.append(button(`Abrir contacto · ${reminder.name}`, () => show("networking", false, { networkingContactId: reminder.id })),
+      ` · ${reminder.company} · ${reminder.overdue ? "Vencido" : "Próximo"} · ${displayTime(reminder.reminder_at)} (Bogotá) · ${reminder.next_step}`);
+    upcoming.append(row);
+  }
+  reminders.append(upcoming.children.length ? upcoming : el("p", "Sin seguimientos vencidos o previstos en los próximos siete días."));
+  root.append(reminders);
   if (!items.length) {
     root.append(el("h2", "Sin oportunidades pendientes"), el("p", "Busca o guarda una vacante para revisarla aquí."),
       button("Buscar oportunidades", () => show("search")), button("Ver vacantes", () => show("jobs")));
@@ -1195,9 +1207,9 @@ async function today() {
   }
 }
 
-async function show(view: string, focusHeading = true, context: { marketGapMonth?: string; networkingVacancyId?: string } = {}) {
+async function show(view: string, focusHeading = true, context: { marketGapMonth?: string; networkingVacancyId?: string; networkingContactId?: string } = {}) {
   const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); }, context.marketGapMonth)], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
-  views.networking = ["Networking", () => networkingView(root, api, context.networkingVacancyId)];
+  views.networking = ["Networking", () => networkingView(root, api, context.networkingVacancyId, context.networkingContactId)];
   views.today = ["Hoy", today];
   const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;
   document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
