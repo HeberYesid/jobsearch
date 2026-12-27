@@ -55,8 +55,7 @@ EXAMPLES
 Personal use only — uses LinkedIn's public pages; keep volume low (LinkedIn ToS).
 `
 
-async function main(): Promise<number> {
-  const argv = process.argv.slice(2)
+export async function main(argv = process.argv.slice(2)): Promise<number> {
   const flags = parseFlags(argv)
   const cmd = (flags._ as string[])[0]
 
@@ -148,4 +147,4 @@ async function main(): Promise<number> {
   return 1
 }
 
-main().then((code) => process.exit(code))
+if (import.meta.main) main().then((code) => process.exit(code))

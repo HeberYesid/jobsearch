@@ -84,8 +84,8 @@ async function exportJobs(flags: Flags): Promise<number> {
   }
 }
 
-async function main(): Promise<number> {
-  const flags = parseFlags(process.argv.slice(2))
+export async function main(argv = process.argv.slice(2)): Promise<number> {
+  const flags = parseFlags(argv)
   const command = flags._[0]
   if (!command || flags.help || flags.h) {
     process.stdout.write(HELP)

@@ -1,8 +1,22 @@
+import { resolve } from "node:path";
+
+const cli = process.argv[3] === "--cli";
+// The browser bundle runs in Playwright, outside the Bun test process.
+const browserModules = new Set(["client", "elements", "market-settings", "market"].map(name => resolve("src/ui", name + ".ts")));
+const sources = new Set(Array.from(new Bun.Glob("src/**/*.ts").scanSync(), path => resolve(path))
+  .filter(path => cli || !browserModules.has(path)));
 const report = await Bun.file(process.argv[2] ?? ".scratch/coverage/lcov.info").text();
 const totals = { LF: 0, LH: 0, FNF: 0, FNH: 0 };
 
 for (const record of report.split("end_of_record")) {
   if (!record.trim()) continue;
+  {
+    // Bun includes test files in LCOV. Count only production sources, including every CLI entry point.
+    const file = record.match(/^SF:(.+)$/m)?.[1];
+    if (!file) throw new Error("Missing LCOV source file");
+    const source = resolve(file);
+    if (!sources.delete(source)) continue;
+  }
   for (const key of Object.keys(totals) as Array<keyof typeof totals>) {
     const value = record.match(new RegExp("^" + key + ":([0-9]+)$", "m"));
     if (!value) throw new Error("Invalid LCOV record: missing " + key);
@@ -17,5 +31,6 @@ function check(metric: string, hit: number, found: number, minimum: number) {
   if (percentage < minimum) process.exitCode = 1;
 }
 
-check("Lines", totals.LH, totals.LF, 88);
-check("Functions", totals.FNH, totals.FNF, 89);
+if (sources.size) throw new Error("Missing source coverage for " + [...sources].join(", "));
+check("Lines", totals.LH, totals.LF, cli ? 80 : 88);
+if (!cli) check("Functions", totals.FNH, totals.FNF, 89);
