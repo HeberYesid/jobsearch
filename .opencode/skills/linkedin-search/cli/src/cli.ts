@@ -1,33 +1,9 @@
 #!/usr/bin/env bun
 import { runSearch, type SearchOpts } from "./commands/search.js"
-import { runDetail, type DetailOpts } from "./commands/detail.js"
+import { runDetail } from "./commands/detail.js"
 import { workTypeFlag } from "./helpers.js"
 
-interface Flags {
-  _: string[]
-  [k: string]: string | boolean | string[]
-}
-
-function parseFlags(argv: string[]): Flags {
-  const flags: Flags = { _: [] }
-  const alias: Record<string, string> = { q: "query", l: "location", n: "limit" }
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]
-    if (a.startsWith("--") || a.startsWith("-")) {
-      const key = alias[a.replace(/^-+/, "")] ?? a.replace(/^-+/, "")
-      const next = argv[i + 1]
-      if (next === undefined || next.startsWith("-")) {
-        flags[key] = true
-      } else {
-        flags[key] = next
-        i++
-      }
-    } else {
-      ;(flags._ as string[]).push(a)
-    }
-  }
-  return flags
-}
+import { detailOptions, parseFlags, parseIntFlag } from "../../../../../tools/portal-runtime.js"
 
 const HELP = `linkedin-cli — search jobs on LinkedIn (any country/region, plus remote)
 
@@ -56,7 +32,7 @@ Personal use only — uses LinkedIn's public pages; keep volume low (LinkedIn To
 `
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
-  const flags = parseFlags(argv)
+  const flags = parseFlags(argv, undefined, true)
   const cmd = (flags._ as string[])[0]
 
   if (!cmd || flags.help || flags.h) {
@@ -76,15 +52,6 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       return 1
     }
     const fmt = (flags.format as string) || "json"
-
-    const parseIntFlag = (name: string, raw: string | boolean | string[]): number | null => {
-      const val = parseInt(raw as string, 10)
-      if (isNaN(val)) {
-        process.stderr.write(JSON.stringify({ error: `--${name} must be a number, got "${raw}"`, code: "BAD_ARG" }) + "\n")
-        return null
-      }
-      return val
-    }
 
     if (flags.jobage !== undefined && flags["jobage-minutes"] !== undefined) {
       process.stderr.write(JSON.stringify({ error: "--jobage and --jobage-minutes are mutually exclusive", code: "BAD_ARG" }) + "\n")
@@ -119,32 +86,23 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
     const opts: SearchOpts = {
       query: typeof flags.query === "string" ? flags.query : undefined,
       location,
-      jobage: flags.jobage ? parseInt(flags.jobage as string, 10) : flags["jobage-minutes"] ? undefined : 9999,
-      jobage_minutes: flags["jobage-minutes"] ? parseInt(flags["jobage-minutes"] as string, 10) : undefined,
+      jobage: flags.jobage ? Number.parseInt(flags.jobage as string, 10) : flags["jobage-minutes"] ? undefined : 9999,
+      jobage_minutes: flags["jobage-minutes"] ? Number.parseInt(flags["jobage-minutes"] as string, 10) : undefined,
       remote: typeof flags.remote === "string" ? flags.remote : undefined,
-      page: flags.page ? Math.max(1, parseInt(flags.page as string, 10)) : 1,
-      limit: flags.limit ? parseInt(flags.limit as string, 10) : undefined,
+      page: flags.page ? Math.max(1, Number.parseInt(flags.page as string, 10)) : 1,
+      limit: flags.limit ? Number.parseInt(flags.limit as string, 10) : undefined,
       format: (["json", "table", "plain"].includes(fmt) ? fmt : "json") as SearchOpts["format"],
     }
     return runSearch(opts)
   }
 
   if (cmd === "detail") {
-    const id = (flags._ as string[])[1]
-    if (!id) {
-      process.stderr.write(JSON.stringify({ error: "detail requires an <id|url>", code: "NO_ID" }) + "\n")
-      return 1
-    }
-    const fmt = (flags.format as string) || "json"
-    const opts: DetailOpts = {
-      id,
-      format: (fmt === "plain" ? "plain" : "json") as DetailOpts["format"],
-    }
-    return runDetail(opts)
+    const opts = detailOptions(flags, "detail requires an <id|url>")
+    return opts ? runDetail(opts) : 1
   }
 
   process.stderr.write(JSON.stringify({ error: `Unknown command "${cmd}"`, code: "BAD_CMD" }) + "\n")
   return 1
 }
 
-if (import.meta.main) main().then((code) => process.exit(code))
+if (import.meta.main) process.exit(await main())

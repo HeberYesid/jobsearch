@@ -1,3 +1,5 @@
+import { withoutTrailingSlashes } from "../../../../../tools/portal-runtime.js"
+import { randomInt } from "node:crypto"
 export const DEFAULT_BASE_URL = "https://www.glassdoor.com"
 export const SEARCH_PATH = "/Job/jobs.htm"
 export const NUMERIC_DETAIL_PATH = "/partner/jobListing.htm"
@@ -27,7 +29,7 @@ export function getBaseUrl(value?: string): string {
     throw new Error("GLASSDOOR_BASE_URL must use https://")
   }
   if (parsed.username || parsed.password) throw new Error("GLASSDOOR_BASE_URL must not contain credentials")
-  return raw.replace(/\/+$/, "")
+  return withoutTrailingSlashes(raw)
 }
 
 function joinBaseUrl(baseUrl: string, path: string): string {
@@ -121,7 +123,7 @@ export async function htmlFetch(url: string, options: FetchOptions = {}): Promis
       if (attempt === maxRetries) {
         throw new Error(`request failed: ${response.status} ${response.statusText}`)
       }
-      const jitter = Math.floor(Math.random() * Math.max(1, Math.min(250, delay)))
+      const jitter = randomInt(Math.max(1, Math.min(250, Math.floor(delay))))
       await sleep(delay + jitter)
       delay = Math.min(delay * 2, 8000)
       continue

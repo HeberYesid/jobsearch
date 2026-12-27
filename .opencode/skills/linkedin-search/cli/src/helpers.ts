@@ -105,8 +105,8 @@ function decodeHtmlEntities(text: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;/g, "'")
     .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, dec) => numericEntity(parseInt(dec, 10)))
-    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hex) => numericEntity(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => numericEntity(Number.parseInt(dec, 10)))
+    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hex) => numericEntity(Number.parseInt(hex, 16)))
     .replace(/&nbsp;/g, " ")
 }
 
@@ -117,14 +117,14 @@ function stripTags(html: string): string {
     .replace(/<([a-z][\w:-]*)\b[^>]*\s(?:hidden(?=\s|=|>)|style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden)[^"']*["']|aria-hidden\s*=\s*["']true["'])[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\s*\/(?:p|li|ul|ol|div|section|article|h[1-6])\s*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<[^<>]+>/g, " ")
     .replace(/\r\n?/g, "\n")
     .replace(/[\p{Cc}\u200b-\u200d\u2060\u2066-\u2069\ufeff]/gu, char => {
       const code = char.charCodeAt(0)
       return code === 9 || code === 10 || (code >= 128 && code <= 159) ? char : ""
     })
     .replace(/[ \t\f\r]+/g, " ")
-    .replace(/ *\n */g, "\n")
+    .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
 }

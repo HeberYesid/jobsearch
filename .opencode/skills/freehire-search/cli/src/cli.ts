@@ -1,41 +1,9 @@
 #!/usr/bin/env bun
 import { runSearch, type SearchOpts } from "./commands/search.js"
-import { runDetail, type DetailOpts } from "./commands/detail.js"
+import { runDetail } from "./commands/detail.js"
 import { baseUrl } from "./helpers.js"
 
-interface Flags {
-  _: string[]
-  [k: string]: string | boolean | string[]
-}
-
-const ALIAS: Record<string, string> = { q: "query", n: "limit" }
-
-function parseFlags(argv: string[]): Flags {
-  const flags: Flags = { _: [] }
-  for (let i = 0; i < argv.length; i++) {
-    const a = argv[i]
-    if (!a.startsWith("-")) {
-      ;(flags._ as string[]).push(a)
-      continue
-    }
-    const name = a.replace(/^-+/, "")
-    const key = ALIAS[name] ?? name
-    const next = argv[i + 1]
-    let value: string | boolean = true
-    if (next !== undefined && !next.startsWith("-")) {
-      value = next
-      i++
-    }
-    if (key === "facet") {
-      const acc = Array.isArray(flags.facet) ? flags.facet : []
-      if (typeof value === "string") acc.push(value)
-      flags.facet = acc
-    } else {
-      flags[key] = value
-    }
-  }
-  return flags
-}
+import { detailOptions, parseFlags, parseIntFlag } from "../../../../../tools/portal-runtime.js"
 
 type FlagValue = string | boolean | string[] | undefined
 
@@ -91,17 +59,8 @@ Reads are public (no API key). Source: ${baseUrl()} — a personal project,
 best-effort, no SLA. Override with FREEHIRE_API_URL to use a self-hosted backend.
 `
 
-function parseIntFlag(name: string, raw: string | boolean | string[]): number | null {
-  const val = parseInt(raw as string, 10)
-  if (isNaN(val)) {
-    process.stderr.write(JSON.stringify({ error: `--${name} must be a number, got "${raw}"`, code: "BAD_ARG" }) + "\n")
-    return null
-  }
-  return val
-}
-
 export async function main(argv = process.argv.slice(2)): Promise<number> {
-  const flags = parseFlags(argv)
+  const flags = parseFlags(argv, "facet")
   const cmd = (flags._ as string[])[0]
 
   if (!cmd || flags.help || flags.h) {
@@ -135,9 +94,9 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
 
     const opts: SearchOpts = {
       query: stringFlag(flags.query),
-      jobage: flags.jobage ? parseInt(flags.jobage as string, 10) : 9999,
-      page: flags.page ? Math.max(1, parseInt(flags.page as string, 10)) : 1,
-      limit: flags.limit ? Math.max(1, parseInt(flags.limit as string, 10)) : 25,
+      jobage: flags.jobage ? Number.parseInt(flags.jobage as string, 10) : 9999,
+      page: flags.page ? Math.max(1, Number.parseInt(flags.page as string, 10)) : 1,
+      limit: flags.limit ? Math.max(1, Number.parseInt(flags.limit as string, 10)) : 25,
       format: (["json", "table", "plain"].includes(fmt) ? fmt : "json") as SearchOpts["format"],
       regions: commaList(flags.region),
       countries: commaList(flags.country),
@@ -153,18 +112,12 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   }
 
   if (cmd === "detail") {
-    const id = (flags._ as string[])[1]
-    if (!id) {
-      process.stderr.write(JSON.stringify({ error: "detail requires a <slug|url>", code: "NO_ID" }) + "\n")
-      return 1
-    }
-    const fmt = (flags.format as string) || "json"
-    const opts: DetailOpts = { id, format: fmt === "plain" ? "plain" : "json" }
-    return runDetail(opts)
+    const opts = detailOptions(flags, "detail requires a <slug|url>")
+    return opts ? runDetail(opts) : 1
   }
 
   process.stderr.write(JSON.stringify({ error: `Unknown command "${cmd}"`, code: "BAD_CMD" }) + "\n")
   return 1
 }
 
-if (import.meta.main) main().then((code) => process.exit(code))
+if (import.meta.main) process.exit(await main())

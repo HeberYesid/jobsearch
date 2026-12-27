@@ -54,9 +54,9 @@ export function cleanHtml(value: string | null | undefined): string | null {
     .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, " ")
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\/(?:p|li|ul|ol|div|section|article|h[1-6]|tr)>/gi, "\n")
-  const text = decodeHtmlEntities(withBreaks.replace(/<[^>]+>/g, " "))
+  const text = decodeHtmlEntities(withBreaks.replace(/<[^<>]+>/g, " "))
     .replace(/[ \t\f\r]+/g, " ")
-    .replace(/ *\n */g, "\n")
+    .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
   return text || null
@@ -531,7 +531,7 @@ function domCard(block: ElementBlock, baseUrl: string): JobDetail | null {
   const company = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*(?:employer|company)[^"']*["']|class\s*=\s*["'][^"']*(?:employer|company)[^"']*["']/i)
   const location = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*location[^"']*["']|class\s*=\s*["'][^"']*(?:location|place)[^"']*["']/i)
   const date = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*(?:listing-age|date|age)[^"']*["']|class\s*=\s*["'][^"']*(?:listingAge|date|age)[^"']*/i)
-  const salary = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*salary[^"']*["']|class\s*=\s*["'][^"']*(?:salary|pay)[^"']*/i) ?? block.inner.match(/[$£€]\s?[\d,.]+\s*(?:K|k|M|m)?(?:\s*[-–]\s*[$£€]?\s?[\d,.]+\s*(?:K|k|M|m)?)?/i)?.[0] ?? null
+  const salary = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*salary[^"']*["']|class\s*=\s*["'][^"']*(?:salary|pay)/i) ?? block.inner.match(/[$£€]\s?[\d,.]+(?:\s?[km])?(?:\s*[-–]\s*[$£€]?\s?[\d,.]+(?:\s?[km])?)?/i)?.[0] ?? null
   const text = cleanHtml(block.inner) ?? ""
   return {
     id,

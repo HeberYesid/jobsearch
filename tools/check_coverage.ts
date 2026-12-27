@@ -5,6 +5,7 @@ const cli = process.argv[3] === "--cli";
 const browserModules = new Set(["client", "elements", "market-settings", "market"].map(name => resolve("src/ui", name + ".ts")));
 const sources = new Set(Array.from(new Bun.Glob("src/**/*.ts").scanSync(), path => resolve(path))
   .filter(path => cli || !browserModules.has(path)));
+if (!cli) sources.add(resolve("../tools/portal-runtime.ts"));
 const report = await Bun.file(process.argv[2] ?? ".scratch/coverage/lcov.info").text();
 const root = resolve(cli ? "../../../.." : "..");
 const component = cli ? basename(resolve("..")) : "app";

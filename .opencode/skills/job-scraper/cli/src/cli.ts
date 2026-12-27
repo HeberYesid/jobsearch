@@ -96,4 +96,4 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
   return 1
 }
 
-if (import.meta.main) main().then((code) => process.exit(code))
+if (import.meta.main) process.exit(await main())

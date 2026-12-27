@@ -12,8 +12,8 @@ interface RemotiveResponse {
 
 function normalizeNumericId(input: string): number | null {
   const trimmed = input.trim()
-  const num = parseInt(trimmed, 10)
-  if (isNaN(num) || String(num) !== trimmed) return null
+  const num = Number.parseInt(trimmed, 10)
+  if (Number.isNaN(num) || String(num) !== trimmed) return null
   return num
 }
 
