@@ -20,9 +20,12 @@ export function matchingPanel(match: AutoMatch, disposition: MatchDisposition,
   const panel = el("section");
   panel.append(el("h3", "Coincidencia automática"),
     el("p", match.profile_version
-      ? `${match.blocked ? "Incompatibilidad detectada. " : ""}${match.score === null ? "Sin puntaje." : `${match.score}/100.`} ${match.coverage.known}/${match.coverage.total} comprobados · ${match.coverage.unknown} por confirmar.`
+      ? `${match.blocked ? "Incompatibilidad detectada. " : ""}${match.score === null ? "Sin puntaje." : `${match.score}/100 sustentados.`} ${match.coverage.known}/${match.coverage.total} resueltos · ${match.coverage.unknown} por confirmar.`
       : "Aprueba la versión actual de tu perfil para calcular el puntaje."),
     el("p", "Estimación local pendiente de revisión humana."));
+  if (match.score_range && match.weighted_coverage.unknown) {
+    panel.append(el("p", `Rango según requisitos pendientes: ${match.score_range.minimum}–${match.score_range.maximum}/100. Peso pendiente: ${match.weighted_coverage.unknown}/${match.weighted_coverage.total}.`));
+  }
   if (match.requirements.length) {
     const rows = el("ul");
     rows.append(...match.requirements.map(requirementRow));

@@ -2,7 +2,7 @@
 import { eligible, type Claim, type Profile } from "./profile";
 import { extractMarketSkills, foldMarketText as fold } from "../services/market-skills";
 
-type Priority = "required" | "preferred" | "unclear";
+import { evidenceClauses, requirementClauses, type Priority } from "./matching-text";
 type Category = "skill" | "experience" | "seniority" | "language" | "location" | "modality" | "other";
 
 export type AutoRequirement = {
@@ -11,11 +11,14 @@ export type AutoRequirement = {
   outcome: "supported" | "gap" | "unknown";
   reason: string; evidence: { claim_id: string; wording: string; references: string[] } | null;
   blocker: boolean;
+  concepts?: string[];
 };
 
 export type AutoMatch = {
   profile_version: string | null; observation_id: string; score: number | null;
   coverage: { known: number; total: number; unknown: number }; blocked: boolean;
+  score_range: { minimum: number; maximum: number } | null;
+  weighted_coverage: { supported: number; gap: number; unknown: number; total: number };
   requirements: AutoRequirement[]; preferences: { target: boolean; modality: number | null };
 };
 
@@ -23,7 +26,6 @@ const terms = {
   backend: /\b(?:back[ -]?end|server[ -]side|lado del servidor)\b/,
   frontend: /\b(?:front[ -]?end|client[ -]side|lado del cliente)\b/,
   fullstack: /\bfull[ -]?stack\b/,
-  testing: /\b(?:automated testing|test automation|pruebas automatizadas|automatizacion de pruebas)\b/,
   cloud: /\b(?:cloud computing|computacion en la nube)\b/,
   ai: /\b(?:artificial intelligence|inteligencia artificial)\b/,
 };
@@ -46,9 +48,7 @@ const seniorities = {
 };
 const matchingKeys = (patterns: Record<string, RegExp>, value: string) =>
   Object.keys(patterns).filter(key => patterns[key]!.test(value));
-const required = /\b(?:requirements?|qualifications|required|mandatory|minimum|must|requisitos?|obligatori[oa]s?|indispensable|minim[oa]s?|debes?|excluyente)\b/;
-const preferred = /\b(?:preferred|desirable|nice[ -]to[ -]have|bonus|a plus|deseables?|idealmente|valoramos|plus)\b/;
-const negative = /\b(?:no|not|without|sin|lack|lacking|learning|aprendiendo|interested in|interes en)\b/;
+const seniorityLevels = (value: string) => matchingKeys(seniorities, value.replace(/\bsemi[ -]?senior\b/g, "intermedio"));
 const us = String.raw`(?:u\.?s\.?a?\.?|ee\.?\s*uu\.?|united states|estados unidos)`;
 const geographyExclusion = new RegExp(String.raw`\b(?:excepto|salvo|except|excluding|not hiring in|no contratamos en)\s+colombia\b|\b(?:must (?:live|reside|be based) in|solo (?:en|desde))\s+(?:the )?${us}(?=\s*$|[.!;)]\s*$|\s+only\b)|^(?:remote|remot[oa])?[, /(-]*(?:(?:residents of|solo)\s+)?${us}[ )-]*(?:only)?$`, "i");
 const geoInclusion = /\b(?:worldwide|globalmente|desde cualquier pais|latin america|latinoamerica|latam|colombia)\b/;
@@ -64,23 +64,24 @@ export function automaticMatch(job: Job, profile?: Profile): AutoMatch {
   const approved = profile?.approved ? profile : undefined;
   const prefs = approved?.preferences ?? {};
   const claims = approved && job.language_status !== "pending_review" ? eligible(approved, job.language).usable : [];
-  const evidence = claims.map(claim => ({
-    claim, wording: claim.variants[job.language]!,
-    value: fold(claim.variants[job.language]!),
-    skills: concepts(claim.variants[job.language]!),
-  })).filter(entry => !negative.test(entry.value));
+  const evidence = claims.map(claim => {
+    const clauses = evidenceClauses(claim.variants[job.language]!);
+    return { claim, value: clauses.map(clause => clause.value).join(" "),
+      skills: new Map(clauses.flatMap(clause => [...concepts(clause.quote)])) };
+  }).filter(entry => entry.value);
   const requirements: AutoRequirement[] = [];
-  let citation: AutoRequirement["citation"];
+  let citation: AutoRequirement["citation"] = { field: "title", quote: job.title, start: 0, end: job.title.length };
   let priority: Priority = "unclear";
   const seen = new Map<string, number>();
   let recognized = false;
-  const add = (category: Category, label: string, outcome: AutoRequirement["outcome"], reason: string, claim?: Claim, hard = false) => {
+  const add = (category: Category, label: string, outcome: AutoRequirement["outcome"], reason: string, claim?: Claim, hard = false,
+    keys?: string[], expression?: string) => {
     recognized = true;
-    const key = JSON.stringify([category, label]);
+    const key = JSON.stringify([category, expression ?? keys ?? label]);
     const existing = seen.get(key);
     const rank = { unclear: 0, preferred: 1, required: 2 };
     if (existing !== undefined && rank[requirements[existing]!.priority] >= rank[priority]) return;
-    const row: AutoRequirement = { category, priority, label, citation, outcome, reason,
+    const row: AutoRequirement = { category, priority, label, citation, outcome, reason, ...(keys ? { concepts: keys } : {}),
       blocker: priority === "required" && outcome === "gap" && hard,
       evidence: claim && approved ? { claim_id: claim.id, wording: claim.variants[job.language]!,
         references: approved.evidence.filter(e => claim.evidence_ids.includes(e.id)).map(e => `${e.reference}: ${e.locator}`) } : null };
@@ -112,36 +113,40 @@ export function automaticMatch(job: Job, profile?: Profile): AutoMatch {
       : job.colombia_eligibility === "compatible" ? "supported" : job.colombia_eligibility === "incompatible" ? "gap" : "unknown");
   }
 
-  let section: Priority = "unclear";
-  for (const match of job.text.matchAll(/[^\r\n;!?]+?(?:(?<!\b[\p{L}]{1,2})\.(?=\s|$)|(?=[\r\n;!?]|$))/gu)) {
-    const quote = match[0].trim();
-    if (!quote) continue;
-    const start = match.index + match[0].indexOf(quote);
-    const value = fold(quote).replace(/^[\s*•#-]+/, "");
-    const header = /^(?:requisitos(?: (?:obligatorios|deseables))?|requirements|(?:preferred|minimum|basic) qualifications|qualifications|nice[ -]to[ -]have|responsibilities|benefits|responsabilidades|beneficios)\s*(?::|$)/.exec(value);
-    if (header) {
-      section = preferred.test(header[0]) ? "preferred" : required.test(header[0]) ? "required" : "unclear";
-      if (!value.slice(header[0].length).trim()) continue;
-    } else if (/^[\p{L} ]+:$/u.test(value)) section = "unclear";
-    priority = preferred.test(value) ? "preferred" : required.test(value) ? "required" : section;
+  const modesInText = new Map<string, AutoRequirement["citation"]>();
+  const bodyLevels = new Map<string, AutoRequirement["citation"]>();
+  for (const { quote, start, value, priority: clausePriority, skip } of requirementClauses(job.text)) {
+    priority = clausePriority;
     cite("text", quote, start);
     if (geographyExclusion.test(value) && colombia) locationSignal("text", quote, "gap", start);
     else if (colombia && geoInclusion.test(value) && /\b(?:hiring|applicants?|candidates?|residir|residency|remot[eo]|based|contratamos|candidat[oa]s?)\b/.test(value) &&
       !/\b(?:no|not|except|excluding|excepto|benefits|beneficios)\b/.test(value)) locationSignal("text", quote, "supported", start);
 
+    if (skip) continue;
+    const mode = /^(?:(?:modalidad|work mode)\s*:\s*)?(remote|remot[oa]|hybrid|hibrid[oa]|on[ -]?site|presencial)$/.exec(value)?.[1];
+    if (mode) {
+      modesInText.set(/^remot/.test(mode) ? "remote" : /^(?:hybrid|hibrid)/.test(mode) ? "hybrid" : "onsite", citation);
+      if (!location) location = citation;
+      continue;
+    }
+    const listedLevels = /^(?:seniority|nivel)\s*:/.test(value) || /\b(?:role|position|rol|cargo|perfil|nivel)\b/.test(value) && priority === "required"
+      ? seniorityLevels(value) : [];
+    for (const level of listedLevels) bodyLevels.set(level, citation);
     if (priority === "unclear" && !/\b(?:experienc[ei]a?|proficiency|fluency)\b/.test(value)) continue;
-    if (/\b(?:not required|no (?:es )?(?:necesari[oa]|obligatori[oa]|requerid[oa])|no se requiere|no experience required|sin experiencia)\b/.test(value)) continue;
     recognized = false;
+    const skills = concepts(quote);
     const years = /\b(\d{1,2}(?:[.,]\d+)?)(?:\s*[-–]\s*\d{1,2})?\s*\+?\s*(?:years?|anos)\b/.exec(value);
     if (years) {
       const minimum = Number(years[1]!.replace(",", "."));
       const scope = matchingKeys(scopes, value);
+      const specialized = !scope.length && skills.size === 1 ? [...skills.keys()][0] : undefined;
       const general = /\b(?:professional experience|experiencia profesional)\b/.test(value) && /(?:professional experience|experiencia profesional)\s*\.?$/.test(value);
-      const scoped = evidence.filter(e => e.claim.category === "experience" && (scope.length === 1 ? e.claim.facts?.occupational_scope === scope[0] : !scope.length && general));
+      const scoped = evidence.filter(e => e.claim.category === "experience" && [...skills.keys()].every(key => e.skills.has(key)) &&
+        (scope.length === 1 ? e.claim.facts?.occupational_scope === scope[0] : !scope.length && (specialized || general)));
       const measured = scoped.filter(e => e.claim.context === "professional" && e.claim.facts?.professional_years !== undefined)
         .sort((a, b) => b.claim.facts.professional_years! - a.claim.facts.professional_years!)[0];
       const actual = measured?.claim.facts.professional_years;
-      add("experience", `${minimum} años · ${scope.join(" / ") || (general ? "experiencia profesional" : "ámbito por confirmar")}`,
+      add("experience", `${minimum} años · ${scope.join(" / ") || specialized || (general ? "experiencia profesional" : "ámbito por confirmar")}`,
         actual === undefined ? "unknown" : actual >= minimum ? "supported" : "gap",
         actual === undefined ? "Faltan años profesionales acreditados en el ámbito solicitado." : `La afirmación aprobada acredita ${actual} años. Los periodos no se suman.`, measured?.claim);
     }
@@ -156,26 +161,51 @@ export function automaticMatch(job: Job, profile?: Profile): AutoMatch {
         !comparable ? "unknown" : levels.indexOf(actual[0]!) >= levels.indexOf(minimumLevel) ? "supported" : "gap",
         comparable ? `Nivel aprobado: ${actual[0]}.` : "Falta un nivel MCER inequívoco en la publicación o el perfil.", comparable ? measured[0]?.claim : undefined, true);
     }
-    for (const [key, label] of concepts(quote)) {
-      const supported = evidence.find(e => e.skills.has(key) && ["skill", "experience", "project"].includes(e.claim.category));
-      const alternative = /\b(?:or|o|either|cualquiera)\b|\//.test(value);
-      add("skill", label, supported && !alternative ? "supported" : "unknown",
-        alternative ? "Revisa las alternativas y la combinación de habilidades en la cita." :
-          supported ? "Coincide con una afirmación aprobada en el idioma de la vacante." : "Sin evidencia aprobada para esta habilidad en el idioma de la vacante.", supported?.claim);
+    const professional = /\b(?:professional|commercial|profesional(?:es)?|laboral(?:es)?|in production|en produccion)\b/.test(value);
+    const skillEvidence = (key: string) => evidence.find(e => e.skills.has(key) &&
+      ["skill", "experience", "project"].includes(e.claim.category) && (!professional || e.claim.context === "professional"));
+    const context = (claim: Claim) => claim.context === "academic" ? " El contexto acreditado es académico."
+      : claim.context === "professional" ? " El contexto acreditado es profesional." : "";
+    const alternatives = quote.split(/\s+(?:or|o|u)\s+|\s*\/\s*/iu).map(part => concepts(part));
+    if (alternatives.length > 1 && alternatives.every(part => part.size) && !years && !wantedLanguages.length) {
+      const supported = alternatives.find(part => [...part.keys()].every(key => skillEvidence(key)));
+      const supportingClaims = supported && [...new Set([...supported.keys()].map(key => skillEvidence(key)!.claim))];
+      const claim = supportingClaims?.length === 1 ? supportingClaims[0] : undefined;
+      add("skill", alternatives.map(part => [...part.values()].join(" + ")).join(" o "),
+        supported ? "supported" : "unknown",
+        supported ? "Una alternativa completa tiene evidencia aprobada." + (claim ? context(claim) : "") : "Falta confirmar una alternativa completa.",
+        claim, false, [...new Set(alternatives.flatMap(part => [...part.keys()]))],
+        alternatives.map(part => [...part.keys()].sort().join("+")).sort().join("|"));
+    } else if (!years) {
+      for (const [key, label] of skills) {
+        const supported = skillEvidence(key);
+        add("skill", label, supported ? "supported" : "unknown",
+          supported ? "Coincide con una afirmación aprobada en el idioma de la vacante." + context(supported.claim)
+            : professional ? "Falta evidencia profesional aprobada para esta habilidad." : "Sin evidencia aprobada para esta habilidad en el idioma de la vacante.",
+          supported?.claim, false, [key]);
+      }
     }
-    if (!recognized && priority !== "unclear") {
+    if (!recognized && priority !== "unclear" && !listedLevels.length && !(location?.field === "text" && location.start === start)) {
       add("other", quote, "unknown", "La regla local requiere revisión humana para interpretar esta cita.");
     }
   }
 
   cite("title", job.title);
   priority = "unclear";
-  const role = matchingKeys(seniorities, fold(job.title));
-  for (const level of role.length > 1 && role.includes("mid") ? role.filter(r => r !== "senior") : role) {
-    const supported = evidence.find(e => e.claim.category === "experience" && e.claim.context === "professional" &&
-      matchingKeys(seniorities, e.value).includes(level));
+  const role = seniorityLevels(fold(job.title));
+  const levelsInPosting = new Set([...role, ...bodyLevels.keys()]);
+  for (const level of levelsInPosting) {
+    cite("title", job.title);
+    if (!role.includes(level)) citation = bodyLevels.get(level)!;
+    const tension = level === "junior" && requirements.some(r =>
+      r.category === "experience" && r.priority === "required" && Number.parseFloat(r.label) >= 3);
+    const supported = levelsInPosting.size === 1 && !tension && evidence.find(e =>
+      e.claim.category === "experience" && e.claim.context === "professional" && seniorityLevels(e.value).includes(level));
     add("seniority", level, supported ? "supported" : "unknown",
-      supported ? "El nivel aparece en una afirmación profesional aprobada." : "Confirma el nivel; los años de experiencia por sí solos no lo establecen.", supported?.claim);
+      levelsInPosting.size > 1 ? "La publicación indica niveles distintos. Confirma el nivel con la empresa."
+        : tension ? "El cargo se anuncia como junior y pide al menos tres años. Confirma el alcance del puesto."
+          : supported ? "El nivel aparece en una afirmación profesional aprobada." : "Confirma el nivel; los años de experiencia por sí solos no lo establecen.",
+      supported ? supported.claim : undefined);
   }
 
   priority = "required";
@@ -190,24 +220,35 @@ export function automaticMatch(job: Job, profile?: Profile): AutoMatch {
 
   const modes: unknown[] = Array.isArray(prefs.accepted_modalities) ? prefs.accepted_modalities : [];
   const city = fold(job.location ?? "");
-  const modality = job.work_mode && modes.length ? modes.findIndex(mode => mode === job.work_mode ||
-    job.work_mode === "onsite" && (mode === "onsite_cucuta" && /\bcucuta\b/.test(city) ||
+  const inferredMode = modesInText.size === 1 ? [...modesInText.keys()][0] : undefined;
+  const workMode = job.work_mode ?? inferredMode;
+  const modeConflict = modesInText.size > 1 || !!(job.work_mode && inferredMode && job.work_mode !== inferredMode);
+  const modality = workMode && modes.length && !modeConflict ? modes.findIndex(mode => mode === workMode ||
+    workMode === "onsite" && (mode === "onsite_cucuta" && /\bcucuta\b/.test(city) ||
       mode === "onsite_elsewhere" && !!city && !/\bcucuta\b/.test(city))) : null;
-  if (job.work_mode) {
-    cite("work_mode", job.work_mode);
-    const unresolvedCity = job.work_mode === "onsite" && !city && modes.some(mode => String(mode).startsWith("onsite_"));
-    add("modality", job.work_mode, modality === null || modality === -1 && unresolvedCity ? "unknown" : modality >= 0 ? "supported" : "gap",
-      "Modalidad comparada con las preferencias aprobadas.", undefined, true);
+  if (workMode || modeConflict) {
+    if (job.work_mode) cite("work_mode", job.work_mode);
+    else citation = modesInText.values().next().value!;
+    const unresolvedCity = workMode === "onsite" && !city && modes.some(mode => String(mode).startsWith("onsite_"));
+    add("modality", workMode ?? "Modalidad por confirmar", modality === null || modality === -1 && unresolvedCity ? "unknown" : modality >= 0 ? "supported" : "gap",
+      modeConflict ? "La publicación contiene señales distintas de modalidad." : "Modalidad comparada con las preferencias aprobadas.", undefined, true);
   }
 
   const weight = { required: 3, preferred: 1, unclear: 0 };
-  const totalWeight = requirements.reduce((sum, r) => sum + weight[r.priority], 0);
-  const earned = requirements.reduce((sum, r) => sum + (r.outcome === "supported" ? weight[r.priority] : 0), 0);
+  const weighted = { supported: 0, gap: 0, unknown: 0, total: 0 };
+  for (const row of requirements) {
+    weighted[row.outcome] += weight[row.priority];
+    weighted.total += weight[row.priority];
+  }
+  const percent = (value: number) => Math.round(100 * value / weighted.total);
+  const range = approved && weighted.total && job.language_status !== "pending_review"
+    ? { minimum: percent(weighted.supported), maximum: percent(weighted.supported + weighted.unknown) } : null;
   const unknown = requirements.filter(r => r.outcome === "unknown").length;
   const normalize = (value: string) => " " + fold(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
   const target = String(prefs.target ?? "").trim();
   return { profile_version: approved?.id ?? null, observation_id: job.observation_id,
-    score: approved && totalWeight ? Math.round(100 * earned / totalWeight) : null,
+    score: range && weighted.supported + weighted.gap > 0 ? range.minimum : null,
+    score_range: range, weighted_coverage: weighted,
     coverage: { known: requirements.length - unknown, total: requirements.length, unknown },
     blocked: requirements.some(r => r.blocker), requirements,
     preferences: { target: !!target && normalize(job.title).includes(normalize(target)), modality: modality !== null && modality >= 0 ? modality : null } };

@@ -71,3 +71,70 @@ test("matching local usa citas, evidencia por idioma y decisiones persistentes s
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("prosa, encabezado y lista conservan requisitos, evidencia académica y cobertura", () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-match-formats-"));
+  const store = new Store(dir);
+  const w = new Workspace(store);
+  try {
+    const base = { context: "academic", contribution: "Synthetic", status: "confirmed", evidence_status: "declared",
+      evidence_ids: ["proof"], caveats: "", approved_languages: ["es", "en"] };
+    w.createProfile({
+      approved: true, source_summary: "Synthetic", preferences: { residence: "Colombia", accepted_modalities: ["remote"] },
+      evidence: [{ id: "proof", kind: "candidate_answer", reference: "Synthetic", locator: "1", excerpt: "Synthetic", retain_approved: true }],
+      claims: [
+        { ...base, id: "python", category: "skill", variants: { es: "Usé Python, pero nunca usé Docker.", en: "I used Python, but never used Docker." } },
+        { ...base, id: "support", context: "professional", category: "experience", variants: { es: "Soporte técnico.", en: "Technical support." },
+          facts: { professional_years: 2, occupational_scope: "it_support" } },
+      ],
+    });
+    const prose = "Se requiere Python. Se requieren 3 años de desarrollo de software. Deseable: Docker. Remoto.";
+    const formats = [prose, "Requisitos: " + prose, "Requisitos:\n1. Python\n2. 3 años de desarrollo de software\nDeseable: Docker\nRemoto"];
+    const capture = (title: string, text: string, language = "es") => w.captureJob({ title, text, language });
+    const check = (title: string, text: string, language = "es") => jobMatch(w, capture(title, text, language).id);
+    const matches = formats.map((text, i) => {
+      const detail = check(`Cargo junior ${i}`, text);
+      for (const { citation } of detail.match.requirements.filter(row => row.citation.field === "text")) {
+        expect(text.slice(citation.start, citation.end)).toBe(citation.quote);
+      }
+      expect(JSON.parse(JSON.stringify(detail.snapshot))).toEqual(detail.snapshot);
+      return { score: detail.match.score, range: detail.match.score_range,
+        rows: detail.match.requirements.map(r => [r.category, r.label, r.priority, r.outcome, r.evidence?.claim_id]) };
+    });
+    expect(matches[0]).toEqual(matches[1]);
+    expect(matches[0]).toEqual(matches[2]);
+    expect(matches[0]?.rows).toEqual(expect.arrayContaining([
+      ["skill", "Python", "required", "supported", "python"],
+      ["experience", "3 años · software_development", "required", "unknown", undefined],
+      ["skill", "Docker", "preferred", "unknown", undefined],
+      ["location", "País de contratación", "required", "unknown", undefined],
+      ["seniority", "junior", "unclear", "unknown", undefined],
+    ]));
+    expect(matches[0]?.score).toBe(46);
+    expect(matches[0]?.range).toEqual({ minimum: 46, maximum: 100 });
+
+    const en = check("Junior Developer", "Seniority: Senior. No Java required, but Python or Docker is required. Professional Python experience required. At least 3 years of IT support and 3 years of software development.", "en").match;
+    expect(en.requirements.map(r => [r.label, r.outcome])).toEqual(expect.arrayContaining([
+      ["Python o Docker", "supported"], ["Python", "unknown"], ["3 años · it_support", "gap"],
+      ["3 años · software_development", "unknown"], ["senior", "unknown"], ["junior", "unknown"],
+    ]));
+    expect(en.requirements.some(r => r.label === "Java")).toBe(false);
+    expect(en.blocked).toBe(false);
+
+    const vote = capture("Synthetic vote", "Se requiere Python.");
+    const similar = capture("Synthetic peer", "Python obligatorio.");
+    const before = jobMatch(w, similar.id);
+    const learned = () => todayInbox(w).find(row => row.id === similar.id)?.reasons.find(reason => reason.startsWith("Comparte"));
+    expect(learned()).toBeUndefined();
+    setMatchDisposition(w, vote.id, "saved");
+    expect(learned()).toContain("guardaste");
+    setMatchDisposition(w, vote.id, "dismissed");
+    expect(learned()).toContain("descartaste");
+    expect(jobMatch(w, similar.id)).toEqual(before);
+    setMatchDisposition(w, vote.id, "undecided");
+    expect(learned()).toBeUndefined();
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

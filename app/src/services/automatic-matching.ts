@@ -1,5 +1,5 @@
 ﻿import { choice } from "../contracts";
-import { automaticMatch } from "../domain/automatic-matching";
+import { automaticMatch, type AutoMatch } from "../domain/automatic-matching";
 import type { Profile } from "../domain/profile";
 import type { Workspace } from "./workspace";
 
@@ -17,8 +17,22 @@ export function matchDispositions(w: Workspace) {
 
 export function jobMatch(w: Workspace, jobId: string) {
   const job = w.job(jobId);
-  return { match: automaticMatch(job, matchingProfile(w)),
+  const match = automaticMatch(job, matchingProfile(w));
+  return { match, snapshot: matchSnapshot(match),
     disposition: matchDispositions(w).get(w.canonicalJobId(jobId)) ?? "undecided" };
+}
+
+export function matchSnapshot(match: AutoMatch) {
+  return {
+    version: 1, profile_version: match.profile_version, observation_id: match.observation_id,
+    score: match.score, score_range: match.score_range && { ...match.score_range },
+    coverage: { ...match.coverage }, weighted_coverage: { ...match.weighted_coverage }, blocked: match.blocked,
+  };
+}
+
+export function preferenceFeatures(match: AutoMatch) {
+  return new Set(match.requirements.flatMap(row => row.category === "modality" && ["remote", "hybrid", "onsite"].includes(row.label)
+    ? [`mode:${row.label}`] : row.category === "skill" ? (row.concepts ?? []).map(key => `skill:${key}`) : []));
 }
 
 export function setMatchDisposition(w: Workspace, jobId: string, value: unknown) {

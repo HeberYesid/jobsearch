@@ -2,7 +2,7 @@ import type { Application } from "../domain/applications";
 import type { Job } from "../domain/jobs";
 import type { Evaluation } from "../domain/matching";
 import { automaticMatch, type AutoMatch } from "../domain/automatic-matching";
-import { matchingProfile, matchDispositions, type MatchDisposition } from "./automatic-matching";
+import { matchingProfile, matchDispositions, preferenceFeatures, type MatchDisposition } from "./automatic-matching";
 import { foldMarketText } from "./market-skills";
 import type { Workspace } from "./workspace";
 
@@ -42,6 +42,20 @@ export function todayInbox(w: Workspace, asOf = Date.now()): TodayItem[] {
   const feedback = new Map(w.store.list("quality_review").map(r => [r.evaluation_id, r.label]));
   const candidates = [];
   const jobs = w.store.list<Job>("job");
+  const signals = new Map<string, { sum: number; count: number }>();
+  const votes = new Map<string, Set<string>>();
+  for (const job of jobs) {
+    const decision = dispositions.get(job.id);
+    if (job.canonical_id || !decision || decision === "undecided") continue;
+    const features = preferenceFeatures(automaticMatch(job));
+    votes.set(job.id, features);
+    for (const feature of features) {
+      const signal = signals.get(feature) ?? { sum: 0, count: 0 };
+      signal.sum += decision === "saved" ? 1 : -1;
+      signal.count++;
+      signals.set(feature, signal);
+    }
+  }
   const descriptions = new Map(w.store.marketJobTexts(jobs.map(job => job.id)).map(row => [row.id, row.description]));
   for (const job of jobs) {
     if (job.canonical_id || handled.has(job.id) || job.verification === "closed_observed" || job.verification === "unavailable") continue;
@@ -70,20 +84,32 @@ export function todayInbox(w: Workspace, asOf = Date.now()): TodayItem[] {
     const match = automaticMatch(job, profile);
     if (match.blocked) continue;
     const reasons: string[] = [];
+    const features = preferenceFeatures(match);
+    let learned = 0;
+    for (const feature of features) {
+      const signal = signals.get(feature);
+      if (!signal) continue;
+      const own = votes.get(job.id)?.has(feature) ? 1 : 0;
+      if (signal.count > own) learned += (signal.sum - own) / (signal.count - own);
+    }
+    learned /= Math.max(features.size, 1);
     if (recommended) reasons.push("El cargo y los requisitos obligatorios pasaron tu revisión.");
     if (match.preferences.target) reasons.push("El título coincide con tu objetivo de búsqueda.");
     if (!reasons.length) reasons.push(evaluation ? "Ya revisaste requisitos de esta vacante." : "Vacante guardada pendiente de evaluación.");
+    if (learned !== 0) reasons.push(learned > 0 ? "Comparte habilidades o modalidad con vacantes que guardaste."
+      : "Comparte habilidades o modalidad con vacantes que descartaste.");
     if (!evaluation || evaluation.requirement_inventory_status !== "reviewed_for_decision") pending.unshift("Revisar los requisitos con tu perfil actual.");
     if (location === "unknown") pending.unshift("Confirmar el país desde el que se puede trabajar.");
     const item: TodayItem = { id: job.id, title: job.title, company: job.company, deadline: Number.isFinite(deadline) ? job.expires_at! : null,
       recommended, reasons, supported, pending: [...new Set(pending)], match, disposition };
-    candidates.push({ item, deadline: Number.isFinite(deadline) ? deadline : Infinity, captured: job.captured_at });
+    candidates.push({ item, learned, deadline: Number.isFinite(deadline) ? deadline : Infinity, captured: job.captured_at });
   }
   candidates.sort((a, b) => Number(b.item.recommended) - Number(a.item.recommended)
     || Number(b.item.disposition === "saved") - Number(a.item.disposition === "saved")
     || Number(b.item.match.preferences.target) - Number(a.item.match.preferences.target)
     || (a.item.match.preferences.modality ?? Infinity) - (b.item.match.preferences.modality ?? Infinity)
-    || (b.item.match.score ?? 0) - (a.item.match.score ?? 0)
+    || b.learned - a.learned
+    || (b.item.match.score ?? -1) - (a.item.match.score ?? -1)
     || b.item.supported.length - a.item.supported.length || a.deadline - b.deadline || b.captured.localeCompare(a.captured) || a.item.id.localeCompare(b.item.id));
   return candidates.slice(0, 5).map(c => c.item);
 }
