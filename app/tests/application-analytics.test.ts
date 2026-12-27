@@ -132,3 +132,39 @@ test("la ruta de Resultados expone la analítica sin consultar fuentes", async (
   expect(await response.json()).toMatchObject({ analytics: { overall: { submitted: 1, mature: 1 } } });
   expect(attempts).toBe(0);
 });
+
+test("periodos completos y limites de Bogota respetan la cohorte", () => {
+  const w = fixture();
+  send(w, prepare(w, "Backend").id, 1, { occurred_at: "2026-02-01T04:59:59.999Z" });
+  send(w, prepare(w, "Frontend").id, 1, { occurred_at: "2026-02-01T05:00:00.000Z" });
+  const report = analytics(w, { as_of: "2026-03-01T05:00:00Z", from: "2026-01-01T05:00:00Z" });
+  expect(report.periods.month.map(row => [row.from, row.submitted, row.observation_complete])).toEqual([
+    ["2026-01-01T05:00:00.000Z", 1, true],
+    ["2026-02-01T05:00:00.000Z", 1, false],
+  ]);
+  expect(report.periods.week.at(-1)?.from).toBe("2026-02-16T05:00:00.000Z");
+  expect(analytics(w, { as_of: report.as_of, from: "2026-02-01T05:00:00.001Z" }).periods.month).toEqual([]);
+});
+
+test("segmentos historicos, evidencia minima e instantanea estable tras corregir", () => {
+  const w = fixture();
+  const profile = w.createProfile({ approved: true, source_summary: "Fixture", preferences: {}, evidence: [], claims: [] });
+  const jobs = Array.from({ length: 10 }, (_, i) => {
+    const job = w.captureJob({ title: "Backend " + i, text: "Python y Docker", language: "es", work_mode: i < 5 ? "remote" : "hybrid" });
+    const app = w.prepare(job.id);
+    const event = send(w, app.id, 10);
+    if (i < 5) result(w, app.id, "interview", 11);
+    return { job, app, event };
+  });
+  const { app, event } = jobs[9]!;
+  expect(event.submission_match).toMatchObject({ profile_version: profile.id, observation_id: jobs[9]!.job.observation_id });
+  w.createProfile({ approved: false, source_summary: "New fixture", preferences: {}, evidence: [], claims: [] });
+  w.event(app.id, { type: "correction", key: "fix", corrects_event_id: event.id, occurred_at: date(20), notes: "Fixture" });
+  const replacement = send(w, app.id, 12, { key: "replacement" });
+  expect(replacement.submission_match).toEqual(event.submission_match);
+  expect(analytics(w).segments.technologies.map(row => [row.key, row.submitted])).toEqual([["docker", 10], ["python", 10]]);
+  expect(analytics(w).comparisons).toEqual(expect.arrayContaining([expect.objectContaining({
+    difference_points: 100, higher: expect.objectContaining({ key: "remote" }), lower: expect.objectContaining({ key: "hybrid" }),
+  })]));
+  expect(analytics(w, { to: date(10) }).comparisons).toEqual([]);
+});

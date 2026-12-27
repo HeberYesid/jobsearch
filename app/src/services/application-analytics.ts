@@ -1,6 +1,8 @@
-﻿import { occupationalScopes, type OccupationalScope } from "../domain/occupational-scopes";
+import { occupationalScopes, type OccupationalScope } from "../domain/occupational-scopes";
 import type { Artifact } from "./documents";
 import { marketReport } from "./market";
+import { extractMarketSkills } from "./market-skills";
+import type { Observation } from "../domain/jobs";
 import type { outcomes } from "./outcomes";
 import type { Workspace } from "./workspace";
 
@@ -51,17 +53,71 @@ function summarize(rows: MeasuredRow[]) {
   };
 }
 
-function segment(rows: MeasuredRow[], classify: (row: MeasuredRow) => Group) {
+function segment(rows: MeasuredRow[], classify: (row: MeasuredRow) => Group | Group[]) {
   const groups = new Map<string, { group: Group; rows: MeasuredRow[] }>();
   for (const row of rows) {
-    const group = classify(row);
-    const bucket = groups.get(group.key) ?? { group, rows: [] };
-    bucket.rows.push(row);
-    groups.set(group.key, bucket);
+    const classified = classify(row);
+    for (const group of Array.isArray(classified) ? classified : [classified]) {
+      const bucket = groups.get(group.key) ?? { group, rows: [] };
+      bucket.rows.push(row);
+      groups.set(group.key, bucket);
+    }
   }
   return [...groups.values()]
     .map(({ group, rows }) => ({ ...group, ...summarize(rows) }))
     .sort((a, b) => a.label.localeCompare(b.label, "es") || a.key.localeCompare(b.key));
+}
+
+const bogotaOffset = 5 * 60 * 60 * 1000;
+const bogotaDate = (time: number) => new Date(time - bogotaOffset).toISOString().slice(0, 10);
+
+function periodSeries(rows: MeasuredRow[], report: ReturnType<typeof outcomes>, unit: "week" | "month") {
+  const cutoff = Date.parse(report.as_of);
+  const last = Math.min(cutoff, report.cohort.to ? Date.parse(report.cohort.to) : cutoff);
+  const first = report.cohort.from ? Date.parse(report.cohort.from) : -Infinity;
+  // Represent Bogotá calendar dates as UTC midnights for calendar arithmetic.
+  const boundary = new Date(bogotaDate(last + 1) + "T00:00:00Z");
+  if (unit === "week") boundary.setUTCDate(boundary.getUTCDate() - (boundary.getUTCDay() + 6) % 7);
+  else boundary.setUTCDate(1);
+  const periods = [];
+  for (let index = 0; index < 8; index++) {
+    const end = boundary.getTime() + bogotaOffset;
+    if (unit === "week") boundary.setUTCDate(boundary.getUTCDate() - 7);
+    else boundary.setUTCMonth(boundary.getUTCMonth() - 1);
+    const start = boundary.getTime() + bogotaOffset;
+    if (start < first) break;
+    periods.push({
+      label: `${bogotaDate(start)} a ${bogotaDate(end - 1)}`,
+      from: new Date(start).toISOString(), to_exclusive: new Date(end).toISOString(),
+      observation_complete: end - 1 + report.maturity_days * day <= cutoff,
+      ...summarize(rows.filter(row => {
+        const sent = Date.parse(row.submitted_at);
+        return sent >= start && sent < end;
+      })),
+    });
+  }
+  return periods.reverse();
+}
+
+const modalities = { remote: "Remota", hybrid: "Híbrida", onsite: "Presencial" };
+
+function matchingBand(row: OutcomeRow): Group {
+  const score = row.submission_match?.score;
+  if (typeof score !== "number" || !Number.isFinite(score) || score < 0 || score > 100) return unknown;
+  if (score < 50) return { key: "0-49", label: "0–49" };
+  if (score < 75) return { key: "50-74", label: "50–74" };
+  return { key: "75-100", label: "75–100" };
+}
+
+type SegmentRow = ReturnType<typeof segment>[number];
+function segmentRecommendation(rows: SegmentRow[], action: string) {
+  const ranked = rows.filter(row => row.key !== unknown.key && row.interview_rate.percent !== null)
+    .sort((a, b) => b.interview_rate.percent! - a.interview_rate.percent!);
+  const high = ranked[0], low = ranked.at(-1);
+  if (!high || !low) return [];
+  const difference = high.interview_rate.percent! - low.interview_rate.percent!;
+  if (difference < 10) return [];
+  return [{ action, higher: high, lower: low, difference_points: difference }];
 }
 
 function sentCv(row: OutcomeRow, artifacts: Map<string, Artifact>): Group {
@@ -97,7 +153,20 @@ export function applicationAnalytics(w: Workspace, report: ReturnType<typeof out
   const recent = rows.filter(row => Date.parse(row.submitted_at) > cutoff - 7 * day);
   const silent = newlyMature.filter(row => !row.first_response_at).length;
   const unknownCv = recent.filter(row => sentCv(row, artifacts).key === unknown.key).length;
-  const market = weeklyMarket(w, report.as_of.slice(0, 7));
+  const market = weeklyMarket(w, bogotaDate(cutoff).slice(0, 7));
+  const technologies = segment(rows, row => {
+    const observation = row.observation_id ? w.store.get<Observation>("observation", row.observation_id) : undefined;
+    const skills = observation ? extractMarketSkills(observation.title, observation.text)
+      .filter(skill => skill.category === "technical")
+      .map(skill => ({ key: skill.skill, label: skill.label })) : [];
+    return skills.length ? skills : unknown;
+  });
+  const modality = segment(rows, row => row.work_mode ? { key: row.work_mode, label: modalities[row.work_mode] } : unknown);
+  const matching = segment(rows, matchingBand);
+  const comparisons = [
+    ...segmentRecommendation(modality, "Revisa qué cargos y empresas componen las dos modalidades antes de ajustar tu búsqueda."),
+    ...segmentRecommendation(matching, "Revisa los requisitos y la evidencia de vacantes de ambos intervalos antes de ajustar tus criterios de selección."),
+  ];
   const recommendations: string[] = [];
   if (silent) recommendations.push(`Revisa ${silent} envíos que cumplieron la ventana esta semana sin respuesta registrada. Confirma el estado antes de decidir si haces seguimiento.`);
   if (unknownCv) recommendations.push(`Verifica qué CV usaste en ${unknownCv} envíos recientes con versión desconocida. Actualiza el registro si puedes confirmarla.`);
@@ -107,7 +176,10 @@ export function applicationAnalytics(w: Workspace, report: ReturnType<typeof out
   return {
     as_of: report.as_of, cohort: report.cohort, maturity_days: report.maturity_days, minimum_sample: minimumSample,
     overall: summarize(rows),
+    periods: { week: periodSeries(rows, report, "week"), month: periodSeries(rows, report, "month") },
+    comparisons,
     segments: {
+      technologies, modality, matching,
       source: segment(rows, row => row.observation_available ? { key: row.source, label: row.source } : unknown),
       family: segment(rows, row => row.observation_available ? roleFamily(row.role) : unknown),
       language: segment(rows, row => row.observation_available && row.language_reviewed ? { key: row.language, label: row.language === "es" ? "Español" : "Inglés" } : unknown),

@@ -1,3 +1,4 @@
+import { jobMatch } from "./automatic-matching";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AppError, array, choice, hash, id, identifier, instant, now, object, safeUrl, strings, text } from "../contracts";
@@ -187,13 +188,19 @@ export class Workspace {
     if (externalCvVersion && submittedArtifacts.some(artifact => artifact?.kind === "cv")) {
       throw new AppError("SUBMISSION_CV_CONFLICT", "Selecciona el CV guardado o indica la versión externa que enviaste.");
     }
+    // Preserve the original evidence when re-recording a corrected submission.
+    const priorSubmission = type === "submitted" ? this.timeline(a.id).findLast(e => e.type === "submitted") : undefined;
+    const match = type === "submitted" && !priorSubmission ? jobMatch(this, a.vacancy_id).match : undefined;
+    const submissionMatch = match ? {
+      score: match.score, profile_version: match.profile_version, observation_id: match.observation_id,
+    } : priorSubmission?.submission_match ?? null;
     const event: ApplicationEvent = {
       id: id(), application_id: a.id, type, key, input_hash: hash(input), actor: "candidate",
       occurred_at: input.occurred_at ? instant(input.occurred_at) : now(), recorded_at: now(),
       notes: text(input.notes, "notes", true), evidence: text(input.evidence, "evidence", true) || null,
       ...(type === "correction" ? { corrects_event_id: text(input.corrects_event_id, "corrects_event_id") } : {}),
       ...(type === "next_action" ? { due_at: input.due_at ? instant(input.due_at) : null } : {}),
-      ...(type === "submitted" ? { artifact_ids: [...new Set(artifactIds)], job_observation_id: this.job(a.vacancy_id).observation_id, profile_version: this.store.list("profile").at(-1)?.id ?? null } : {}),
+      ...(type === "submitted" ? { artifact_ids: [...new Set(artifactIds)], job_observation_id: priorSubmission?.job_observation_id ?? match?.observation_id ?? a.observation_id, profile_version: priorSubmission ? priorSubmission.profile_version ?? null : this.store.list("profile").at(-1)?.id ?? null, submission_match: submissionMatch } : {}),
       ...(externalCvVersion ? { external_cv_version: externalCvVersion } : {}),
     };
     if (type === "next_action") { a.next_action = text(input.notes, "next_action"); a.due_at = input.due_at ? instant(input.due_at) : null; }
@@ -310,7 +317,7 @@ export class Workspace {
       timezone_restrictions: listField(input.timezone_restrictions, "timezone_restrictions"),
       attribution: text(input.attribution, "attribution", true, 500) || null,
       ...(provenance ? { source_record_id: provenance.recordId, source_snapshot_id: provenance.snapshotId, fetched_at: provenance.fetchedAt } : {}),
-      ...(provenance && ["himalayas", "caseware", "jeeves"].includes(provenance.source) && input.work_mode ? { work_mode: choice(input.work_mode, ["remote", "hybrid", "onsite"] as const) } : {}),
+      ...((!provenance || ["himalayas", "caseware", "jeeves"].includes(provenance.source)) && input.work_mode ? { work_mode: choice(input.work_mode, ["remote", "hybrid", "onsite"] as const) } : {}),
       ...(ashby ? { publication_basis: "latest" as const } : {}),
       ...(ashby || watched ? {
         work_mode: input.work_mode === undefined ? undefined : choice(input.work_mode, ["remote", "hybrid", "onsite"] as const),

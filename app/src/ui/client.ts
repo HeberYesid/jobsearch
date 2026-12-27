@@ -1113,10 +1113,10 @@ async function scheduleView() {
 async function outcomeView() {
   root.replaceChildren(el("p", "Los resultados se calculan a partir de envíos y respuestas que hayas registrado. Los borradores se mantienen fuera del denominador de envíos."));
   const output = el("div"), f = form("Elegir ventana del informe", "Actualizar informe", async d => { await render(Number(d.get("maturity")), String(d.get("from")), String(d.get("to"))); });
-  field(f, "from", "Envíos desde (opcional)", "datetime-local"); field(f, "to", "Envíos hasta (opcional)", "datetime-local");
+  field(f, "from", "Envíos desde (hora de Bogotá, opcional)", "datetime-local"); field(f, "to", "Envíos hasta (hora de Bogotá, opcional)", "datetime-local");
   field(f, "maturity", "Días para distinguir una postulación reciente (criterio de reporte)", "text", true, "14"); root.append(f, output);
   async function render(days: number, from = "", to = "") {
-    const query = new URLSearchParams({ maturity_days: String(days), analytics: "1" }); if (from) query.set("from", new Date(from).toISOString()); if (to) query.set("to", new Date(to).toISOString());
+    const query = new URLSearchParams({ maturity_days: String(days), analytics: "1" }); if (from) query.set("from", new Date(from + "-05:00").toISOString()); if (to) query.set("to", new Date(to + "-05:00").toISOString());
     const report = await api<{ counts: Record<string, number>; as_of: string; maturity_days: number; response_rate: { numerator: number; denominator: number; percent: number | null }; pending_recent: number; submitted: unknown[]; analytics: ReturnType<typeof applicationAnalytics> }>(`outcomes?${query}`);
     const names: Record<string, string> = { discovered: "Vacantes guardadas", reviewed: "Evaluaciones valoradas", saved: "Postulaciones guardadas", preparing: "En preparación", submitted: "Enviadas en el periodo", replied: "Con respuesta registrada", interviewed: "Postulaciones con entrevista", interview_rounds: "Rondas de entrevista", offered: "Con oferta", rejected: "Con rechazo registrado" };
     const table = el("table"), caption = el("caption", "Estado y resultados registrados"); table.append(caption);

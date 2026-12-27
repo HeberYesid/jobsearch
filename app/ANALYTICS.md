@@ -66,3 +66,31 @@ como están al ejecutar el informe.
 
 La UI solicita `GET /api/outcomes?analytics=1` con los filtros existentes.
 El resumen histórico y el informe HTML local conservan su flujo anterior.
+
+## Evolución y segmentos nuevos
+
+En Resultados, los controles de frecuencia y métrica cambian el gráfico con
+teclado o puntero. Los valores están escritos junto a las barras y en la tabla.
+La comparación muestra el cambio entre los dos últimos periodos elegibles.
+
+Los filtros usan hora de Bogotá (UTC−05:00). La evolución muestra hasta ocho
+semanas de lunes a domingo u ocho meses calendario. Solo incluye periodos
+enteros dentro del filtro y del corte. Los meses pueden tener distinta cantidad
+de días. La comparación de tasas requiere que el periodo entero haya completado
+la ventana de observación y que haya cinco envíos maduros por periodo.
+
+Las tecnologías se extraen con el catálogo de Mercado de la observación
+guardada. Un envío puede pertenecer a varias tecnologías. La modalidad usa
+el campo guardado en esa observación. Los datos ausentes quedan como desconocidos.
+
+Al registrar el primer envío se guarda el puntaje calculado por jobMatch, la
+versión del perfil empleado y la observación. Si el registro se hace con retraso,
+la instantánea corresponde al momento de registro. Un envío corregido conserva
+la instantánea original. Los envíos históricos sin instantánea y los puntajes
+ausentes quedan como desconocidos. Los intervalos son 0–49, 50–74 y 75–100.
+
+Las recomendaciones comparan los extremos conocidos de modalidad y
+compatibilidad a partir de cinco envíos maduros por grupo y diez puntos
+porcentuales de diferencia. Muestran entrevistas, denominadores y diferencia.
+Son observaciones descriptivas para revisar los cargos o requisitos de cada
+grupo. El puntaje expresa compatibilidad con el perfil y la vacante guardados.

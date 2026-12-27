@@ -7,8 +7,11 @@ export type Application = {
   profile_version: string | null; created_at: string; next_action: string | null; due_at: string | null;
   [key: string]: unknown;
 };
+export type SubmissionMatch = { score: number | null; profile_version: string | null; observation_id: string };
+
 export type ApplicationEvent = {
   id: string; application_id: string; type: string; occurred_at: string; recorded_at: string;
+  submission_match?: SubmissionMatch | null;
   actor: "candidate"; notes: string; evidence: string | null; key: string; input_hash: string;
   [key: string]: unknown;
 };
