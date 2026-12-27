@@ -6,7 +6,7 @@ type Summary = Analytics["overall"];
 
 const number = new Intl.NumberFormat("es-CO", { maximumFractionDigits: 1 });
 
-function table(caption: string, rows: (Summary & { label: string })[]) {
+function table(caption: string, rows: (Summary & { label: string; observation_complete?: boolean })[]) {
   const table = el("table");
   table.append(el("caption", caption));
   const head = el("thead"), headings = el("tr"), body = el("tbody");
@@ -23,8 +23,8 @@ function table(caption: string, rows: (Summary & { label: string })[]) {
     line.append(name);
     const rate = row.interview_rate;
     const fraction = `${rate.numerator}/${rate.denominator}`;
-    const interviews = !rate.denominator ? "Sin muestra" : rate.percent === null ? `${fraction} · muestra pequeña` : `${fraction} · ${number.format(rate.percent)} %`;
-    const response = !row.replies ? "Sin respuestas" : row.median_response_days === null ? "Muestra pequeña" : `${number.format(row.median_response_days)} días`;
+    const interviews = row.observation_complete === false ? `${fraction} · seguimiento en curso` : !rate.denominator ? "Sin muestra" : rate.percent === null ? `${fraction} · muestra pequeña` : `${fraction} · ${number.format(rate.percent)} %`;
+    const response = row.observation_complete === false ? "Seguimiento en curso" : !row.replies ? "Sin respuestas" : row.median_response_days === null ? "Muestra pequeña" : `${number.format(row.median_response_days)} días`;
     for (const value of [row.submitted, row.mature, interviews, `${response} (${row.replies} respuestas)`]) line.append(el("td", String(value)));
     body.append(line);
   }
@@ -70,10 +70,7 @@ function evolution(report: Analytics) {
       ? `${previous.label} frente a ${current.label}. Cambio: ${number.format(rate ? current.interview_rate.percent! - previous.interview_rate.percent! : current.submitted - previous.submitted)} ${rate ? "puntos porcentuales" : "envíos"}.`
       : "Se requieren dos periodos comparables para calcular el cambio.";
     graph.replaceChildren(periods.length ? list : el("p", "El filtro no contiene periodos completos."));
-    if (periods.length) graph.append(table("Datos por periodo", periods.map(row => row.observation_complete ? row : {
-      ...row, label: row.label + " · seguimiento en curso",
-      interview_rate: { ...row.interview_rate, percent: null }, median_response_days: null,
-    })));
+    if (periods.length) graph.append(table("Datos por periodo", periods));
   }
   period.addEventListener("change", render);
   metric.addEventListener("change", render);

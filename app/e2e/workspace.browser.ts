@@ -319,3 +319,49 @@ test("Mercado avisa de la muestra limitada en meses con y sin ofertas", async ({
   await expect(page.getByText("Muestra: 1 oferta", { exact: true })).toBeVisible();
   await expect(notice).toBeVisible();
 });
+
+test("Resultados compara periodos con teclado y muestra los datos del grafico en una tabla", async ({ page, request }) => {
+  async function post(path: string, data: object) {
+    const response = await request.post("/api/" + path, {
+      data, headers: { "idempotency-key": crypto.randomUUID() },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    return await response.json() as { id: string };
+  }
+
+  for (const month of ["01", "02"]) {
+    for (let index = 0; index < 5; index++) {
+      const job = await post("jobs", { title: "Backend " + month + "-" + index, text: "Python y Docker", language: "es", work_mode: "remote" });
+      const application = await post("applications", { vacancy_id: job.id });
+      await post("applications/" + application.id + "/events", {
+        type: "submitted", key: "send", asserted_completed: true, occurred_at: "2026-" + month + "-10T05:00:00Z",
+      });
+      if (month === "02") await post("applications/" + application.id + "/events", {
+        type: "interview", key: "interview", notes: "Fixture", occurred_at: "2026-02-11T05:00:00Z",
+      });
+    }
+  }
+
+  // The form must interpret the entered values in Bogotá even on a device elsewhere.
+  await page.goto("/");
+  await page.getByRole("button", { name: "Resultados", exact: true }).click();
+  await page.getByLabel(/Envíos desde/).fill("2026-01-01T00:00");
+  await page.getByLabel(/Envíos hasta/).fill("2026-03-01T00:00");
+  await page.getByRole("button", { name: "Actualizar informe" }).click();
+  const chart = page.getByRole("group", { name: "Configurar gráfico" });
+  const period = chart.getByRole("combobox", { name: "Frecuencia" });
+  await period.press("ArrowDown");
+  await expect(period).toHaveValue("month");
+  const metric = chart.getByRole("combobox", { name: "Métrica" });
+  await metric.press("ArrowDown");
+  await expect(metric).toHaveValue("rate");
+  await expect(page.getByText("2026-02-01 a 2026-02-28 · 100 %", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "100 puntos porcentuales" })).toBeVisible();
+
+  await expect(page.getByRole("listitem").filter({ hasText: "2026-02-01 a 2026-02-28" }).locator(".analytics-bar")).toBeVisible();
+  const table = page.getByRole("table", { name: "Datos por periodo" });
+  await expect(table.getByRole("row").filter({ hasText: "2026-01-01 a 2026-01-31" })).toContainText("0/5");
+  await expect(table.getByRole("row").filter({ hasText: "2026-02-01 a 2026-02-28" })).toContainText("5/5");
+  await page.locator("summary").filter({ hasText: "Por tecnología mencionada" }).click();
+  await expect(page.getByRole("rowheader", { name: "Docker", exact: true })).toBeVisible();
+});
