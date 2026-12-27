@@ -113,7 +113,7 @@ export async function htmlFetch(url: string, options: FetchOptions = {}): Promis
         redirect: "follow",
       })
     } catch (error) {
-      throw new Error(`request failed: ${error instanceof Error ? error.message : String(error)}`)
+      throw new Error(`request failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     }
 
     const transient = response.status === 429 || (response.status >= 500 && response.status <= 599)

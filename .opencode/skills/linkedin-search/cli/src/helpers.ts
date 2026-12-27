@@ -44,7 +44,7 @@ export async function htmlFetch(url: string, options: FetchOptions = {}): Promis
         signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000)]) : AbortSignal.timeout(options.timeoutMs ?? 15_000),
       })
     } catch (error) {
-      throw new Error(`LinkedIn request failed: ${error instanceof Error ? error.message : String(error)}`)
+      throw new Error(`LinkedIn request failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     }
     if (response.status >= 300 && response.status < 400) {
       throw new Error("LinkedIn redirects are not followed")
@@ -119,7 +119,10 @@ function stripTags(html: string): string {
     .replace(/<\s*\/(?:p|li|ul|ol|div|section|article|h[1-6])\s*>/gi, "\n")
     .replace(/<[^>]+>/g, " ")
     .replace(/\r\n?/g, "\n")
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b\u200c\u200d\u2060\u2066-\u2069\ufeff]/g, "")
+    .replace(/[\p{Cc}\u200b-\u200d\u2060\u2066-\u2069\ufeff]/gu, char => {
+      const code = char.charCodeAt(0)
+      return code === 9 || code === 10 || (code >= 128 && code <= 159) ? char : ""
+    })
     .replace(/[ \t\f\r]+/g, " ")
     .replace(/ *\n */g, "\n")
     .replace(/\n{3,}/g, "\n\n")

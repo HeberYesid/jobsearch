@@ -20,7 +20,7 @@ export async function apiFetch<T>(path: string): Promise<T | null> {
       })
     } catch (e) {
       throw new Error(
-        `could not reach the GetOnBoard API at ${API_BASE} (${e instanceof Error ? e.message : String(e)})`,
+        `could not reach the GetOnBoard API at ${API_BASE} (${e instanceof Error ? e.message : String(e)})`, { cause: e },
       )
     }
 

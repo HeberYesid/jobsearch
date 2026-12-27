@@ -5,7 +5,7 @@ import { sources, type SourceId } from "../acquisition/registry";
 import { portalAdapters, type PortalJob } from "../acquisition/portal-contract";
 import type { Workspace } from "./workspace";
 import type { Job } from "../domain/jobs";
-import { parseDetailRequest, parseSearchRequest, type DetailRequest, type SearchRequest } from "./search-contract";
+import { parseDetailRequest, parseSearchRequest, type SearchRequest } from "./search-contract";
 export type SourceRun = { source: SourceId; status: string; count: number; from_cache: boolean; fetched_at: string | null; code: string | null; next_allowed_at: string | null };
 type SearchMatch = { id: string; title: string; company: string | null; change: "new" | "updated" | "unchanged" };
 export type SearchRun = { id: string; status: string; criteria: unknown; started_at: string; finished_at: string | null; sources: SourceRun[]; vacancy_ids: string[]; matches?: SearchMatch[]; [key: string]: unknown };
@@ -47,7 +47,8 @@ export class SearchCoordinator {
   savePreset(value: unknown) {
     const input = object(value), parsed = parseSearchRequest(input, { requirePortalLocation: true }), selected = this.parseSources(parsed.sources), keywords = strings(parsed.keywords);
     if (!selected.length || !keywords.length || keywords.length > 20 || new Set(selected).size !== selected.length) throw new AppError("INVALID_SEARCH_CRITERIA");
-    const { opt_in: _optIn, ...criteria } = parsed;
+    const criteria = { ...parsed };
+    delete criteria.opt_in;
     return this.w.store.insert("search_preset", { id: id(), name: text(input.name, "name", false, 200), ...criteria, sources: selected, keywords, created_at: now() });
   }
   constructor(private w: Workspace, options: { fetch?: Transport; clock?: () => number } = {}) {
@@ -138,7 +139,7 @@ export class SearchCoordinator {
    */
   async detail(value: unknown) {
     const request = parseDetailRequest(value);
-    const match = this.w.store.list<any>("job").find(job => {
+    const match = this.w.store.list<Job>("job").find(job => {
       if (job.source !== request.source) return false;
       if (job.source_record_id === request.id_or_url) return true;
       return typeof job.url === "string" && job.url === request.id_or_url;
@@ -180,7 +181,7 @@ export class SearchCoordinator {
     const adapter = portalAdapters[source];
     if (!input.location) throw new AppError("BAD_ARG", "LinkedIn e Indeed requieren location.");
     if (input.opt_in !== true) throw new AppError("SOURCE_REQUIRES_USER_ACTION", "Selecciona y confirma el uso experimental de la fuente antes de consultar.");
-    const policy = sources[source], time = this.clock(), history = this.w.store.list<any>("http_attempt").filter(attempt => attempt.source === source);
+    const policy = sources[source], time = this.clock(), history = this.w.store.list("http_attempt").filter(attempt => attempt.source === source);
     const recent = history.filter(attempt => time - Number(attempt.at) < 86_400_000);
     const last = history.at(-1), budget = policy.request_budget?.daily_attempts ?? policy.chosen_daily_attempts;
     const next = Math.max(last ? Number(last.at) + (policy.request_budget?.cooldown_ms ?? policy.cooldown_ms) : 0, recent.length >= budget ? Number(recent[0]?.at ?? time) + 86_400_000 : 0);

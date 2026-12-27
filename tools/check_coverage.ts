@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { basename, relative, resolve } from "node:path";
 
 const cli = process.argv[3] === "--cli";
 // The browser bundle runs in Playwright, outside the Bun test process.
@@ -6,6 +6,9 @@ const browserModules = new Set(["client", "elements", "market-settings", "market
 const sources = new Set(Array.from(new Bun.Glob("src/**/*.ts").scanSync(), path => resolve(path))
   .filter(path => cli || !browserModules.has(path)));
 const report = await Bun.file(process.argv[2] ?? ".scratch/coverage/lcov.info").text();
+const root = resolve(cli ? "../../../.." : "..");
+const component = cli ? basename(resolve("..")) : "app";
+const normalized: string[] = [];
 const totals = { LF: 0, LH: 0, FNF: 0, FNH: 0 };
 
 for (const record of report.split("end_of_record")) {
@@ -16,6 +19,8 @@ for (const record of report.split("end_of_record")) {
     if (!file) throw new Error("Missing LCOV source file");
     const source = resolve(file);
     if (!sources.delete(source)) continue;
+    const path = relative(root, source).replaceAll("\\", "/");
+    normalized.push(record.trim().replace(/^SF:.+$/m, "SF:" + path) + "\nend_of_record\n");
   }
   for (const key of Object.keys(totals) as Array<keyof typeof totals>) {
     const value = record.match(new RegExp("^" + key + ":([0-9]+)$", "m"));
@@ -32,5 +37,8 @@ function check(metric: string, hit: number, found: number, minimum: number) {
 }
 
 if (sources.size) throw new Error("Missing source coverage for " + [...sources].join(", "));
-check("Lines", totals.LH, totals.LF, cli ? 80 : 88);
+check("Lines", totals.LH, totals.LF, cli ? (["glassdoor-search", "indeed-search", "linkedin-search"].includes(component) ? 90 : 80) : 88);
 if (!cli) check("Functions", totals.FNH, totals.FNF, 89);
+if (process.env.GITHUB_ACTIONS === "true") {
+  await Bun.write("sonar-" + component + ".info", normalized.join(""));
+}

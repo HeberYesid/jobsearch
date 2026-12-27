@@ -31,7 +31,7 @@ export async function apiGet<T>(path: string): Promise<Envelope<T> | null> {
       })
     } catch (e) {
       throw new Error(
-        `could not reach the freehire API at ${baseUrl()} (${e instanceof Error ? e.message : String(e)})`,
+        `could not reach the freehire API at ${baseUrl()} (${e instanceof Error ? e.message : String(e)})`, { cause: e },
       )
     }
 

@@ -45,7 +45,7 @@ export async function htmlFetch(url: string): Promise<string> {
         redirect: "follow",
       })
     } catch (error) {
-      throw new Error(`could not reach FlexJobs at ${url}: ${error instanceof Error ? error.message : String(error)}`)
+      throw new Error(`could not reach FlexJobs at ${url}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     }
     if (response.status === 429 || response.status >= 500) {
       if (attempt === 6) throw new Error(`request failed: ${response.status} ${response.statusText}`)
@@ -95,11 +95,6 @@ function absoluteUrl(value: string): string | null {
   } catch {
     return null
   }
-}
-
-function attr(tag: string, name: string): string | null {
-  const match = tag.match(new RegExp(`${name}=["']([^"']+)["']`, "i"))
-  return match ? decodeHtmlEntities(match[1]) : null
 }
 
 function content(chunk: string, pattern: RegExp): string | null {

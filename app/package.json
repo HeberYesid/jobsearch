@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "build": "bun build src/server.ts --target=bun --outdir=dist --minify",
     "cli": "bun src/cli.ts",
-    "lint": "cd .. && node app/node_modules/eslint/bin/eslint.js --config app/eslint.config.mjs --suppressions-location app/eslint-suppressions.json --max-warnings 0 \"app/{src,tests,e2e}/**/*.ts\" \"app/playwright.config.ts\" \"tools/*.ts\" \".opencode/skills/*/cli/{src,tests}/**/*.ts\""
+    "lint": "cd .. && node app/node_modules/eslint/bin/eslint.js --config app/eslint.config.mjs --max-warnings 0 \"app/{src,tests,e2e}/**/*.ts\" \"app/playwright.config.ts\" \"tools/*.ts\" \".opencode/skills/*/cli/{src,tests}/**/*.ts\""
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

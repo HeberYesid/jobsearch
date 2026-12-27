@@ -1,7 +1,6 @@
 import { AppError, id, now, object, text } from "../contracts";
 import type { Job } from "../domain/jobs";
 import type { Profile } from "../domain/profile";
-import type { Store } from "../storage/database";
 import type { Workspace } from "./workspace";
 import { guardPosting } from "./posting-guard";
 

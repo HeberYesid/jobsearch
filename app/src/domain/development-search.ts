@@ -22,7 +22,7 @@ const families = {
 export const developmentKeywords = Object.keys(families);
 
 export function searchableText(value: string) {
-  return value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[\s‐‑–—/\-]+/g, " ").trim();
+  return value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[\s‐‑–—/-]+/g, " ").trim();
 }
 
 export function keywordMatcher(keywords: string[]) {

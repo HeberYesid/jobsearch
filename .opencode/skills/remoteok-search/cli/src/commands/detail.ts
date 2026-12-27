@@ -1,4 +1,4 @@
-import { API_URL, apiFetch, normalizeJobs, toDetail, writeError, type RemoteOkJob, type JobDetailResult } from "../helpers.js"
+import { API_URL, apiFetch, normalizeJobs, toDetail, writeError, type JobDetailResult } from "../helpers.js"
 
 export interface DetailOpts {
   id: string

@@ -1,4 +1,4 @@
-import { apiFetch, fetchCompanyNames, toDetail, writeError, type GetOnBoardJob, type JobDetailResult, type SearchResponse } from "../helpers.js"
+import { apiFetch, fetchCompanyNames, toDetail, writeError, type JobDetailResult, type SearchResponse } from "../helpers.js"
 
 export interface DetailOpts {
   id: string

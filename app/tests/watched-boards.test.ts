@@ -20,31 +20,32 @@ function posting(board: string, number: number, overrides = {}) {
 
 test("Ashby baseline, partial failure and replay preserve inventory and create a single durable alert", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jobsearch-watch-"));
-  let time = at, response = () => Response.json({ apiVersion: "1", jobs: [posting("acme", 1)] }), calls: string[] = [];
+  let time = at, response = () => Response.json({ apiVersion: "1", jobs: [posting("acme", 1)] });
+  const calls: string[] = [];
   const options = { dataDir: dir, port: 0, clock: () => time, sourceTransport: async (url: string, init?: RequestInit) => {
     expect(url).toBe("https://api.ashbyhq.com/posting-api/job-board/acme");
     expect(init?.redirect).toBe("manual"); calls.push(url); return response();
   } };
   let app = startServer(options);
-  const get = (path: string) => fetch(new URL(`api/${path}`, app.url)).then(r => r.json()) as Promise<any>;
-  const post = async (path: string, input: unknown, status = 201) => {
+  const get = <T = unknown>(path: string) => fetch(new URL(`api/${path}`, app.url)).then(r => r.json()) as Promise<T>;
+  const post = async <T = unknown>(path: string, input: unknown, status = 201) => {
     const result = await fetch(new URL(`api/${path}`, app.url), { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(input) });
     expect(result.status).toBe(status);
-    return result.json() as Promise<any>;
+    return result.json() as Promise<T>;
   };
   try {
     await post("watched-boards", { name: "Acme", url: "https://jobs.ashbyhq.com.example.org/acme", keywords: ["backend"] }, 400);
-    const board = await post("watched-boards", { name: "Acme", url: "https://jobs.ashbyhq.com/acme", keywords: ["backend", "engineer"] });
+    const board = await post<{ id: string; automatic: boolean }>("watched-boards", { name: "Acme", url: "https://jobs.ashbyhq.com/acme", keywords: ["backend", "engineer"] });
     expect(board.automatic).toBe(false);
     const refresh = () => post(`watched-boards/${board.id}/refresh`, {});
     expect(await refresh()).toMatchObject({ status: "success", count: 1 });
-    expect((await get("job-alerts")).length).toBe(0);
+    expect((await get<unknown[]>("job-alerts")).length).toBe(0);
     expect(await refresh()).toMatchObject({ status: "cached", count: 1 });
     expect(calls).toHaveLength(1);
     time += hour;
     response = () => Response.json({ apiVersion: "1", jobs: [posting("acme", 2), { isListed: true }] });
     expect(await refresh()).toMatchObject({ status: "failed" });
-    expect((await get("jobs")).total).toBe(1);
+    expect((await get<{ total: number }>("jobs")).total).toBe(1);
     time += hour;
     response = () => Response.json({ apiVersion: "1", jobs: [
       posting("acme", 1, { title: "Backend Developer" }),
@@ -55,19 +56,19 @@ test("Ashby baseline, partial failure and replay preserve inventory and create a
       posting("acme", 8, { location: "LATAM", descriptionPlain: "Candidates must be based in Mexico or Brazil. Build APIs." }),
     ] });
     expect(await refresh()).toMatchObject({ status: "success", count: 7 });
-    const [alert] = await get("job-alerts");
+    const [alert] = await get<[{ id: string; vacancy_id: string }]>("job-alerts");
     expect(await get("job-alerts")).toHaveLength(1);
     expect(await get(`jobs/${alert.vacancy_id}`)).toMatchObject({ dates: { original_publication: null, latest_publication: null, first_detected: { value: "2026-12-01T14:00:00.000Z" } } });
     expect(await get(`jobs/${alert.vacancy_id}/hiring-contact`)).toMatchObject({ status: "published", contact: { address: "hiring@example.org", excerpt: expect.stringContaining("recruiting team") } });
-    const jobs = await get("jobs");
-    expect(jobs.items.find((job: any) => job.title === "Backend Developer").dates).toMatchObject({ original_publication: null, latest_publication: { value: "2026-12-01T11:00:00Z" } });
-    expect(jobs.items.find((job: any) => job.location === "Remote (US)").colombia_eligibility).toBe("incompatible");
-    expect(jobs.items.find((job: any) => job.location === "Remote").colombia_eligibility).toBe("unknown");
-    expect(jobs.items.find((job: any) => job.location === "LATAM (Mexico or Brazil)").colombia_eligibility).toBe("incompatible");
-    expect(jobs.items.find((job: any) => job.location === "Bogotá, Colombia")).toMatchObject({ work_mode: "hybrid", colombia_eligibility: "incompatible" });
-    expect(jobs.items.find((job: any) => job.location === "LATAM").colombia_eligibility).toBe("incompatible");
-    expect((await get("jobs?recency=published&window_hours=24")).total).toBe(0);
-    const confirmed = await post(`jobs/${alert.vacancy_id}/language-review`, { language: "es" });
+    const jobs = await get<{ items: { title: string; location: string; dates: unknown; colombia_eligibility: string }[] }>("jobs");
+    expect(jobs.items.find(job => job.title === "Backend Developer")?.dates).toMatchObject({ original_publication: null, latest_publication: { value: "2026-12-01T11:00:00Z" } });
+    expect(jobs.items.find(job => job.location === "Remote (US)")?.colombia_eligibility).toBe("incompatible");
+    expect(jobs.items.find(job => job.location === "Remote")?.colombia_eligibility).toBe("unknown");
+    expect(jobs.items.find(job => job.location === "LATAM (Mexico or Brazil)")?.colombia_eligibility).toBe("incompatible");
+    expect(jobs.items.find(job => job.location === "Bogotá, Colombia")).toMatchObject({ work_mode: "hybrid", colombia_eligibility: "incompatible" });
+    expect(jobs.items.find(job => job.location === "LATAM")?.colombia_eligibility).toBe("incompatible");
+    expect((await get<{ total: number }>("jobs?recency=published&window_hours=24")).total).toBe(0);
+    const confirmed = await post<{ observation_id: string }>(`jobs/${alert.vacancy_id}/language-review`, { language: "es" });
     expect(await get(`jobs/${alert.vacancy_id}/hiring-contact`)).toMatchObject({ status: "published", contact: { observation_id: confirmed.observation_id } });
     await post(`job-alerts/${alert.id}/read`, {});
     time += hour;
@@ -75,11 +76,11 @@ test("Ashby baseline, partial failure and replay preserve inventory and create a
     await refresh();
     time += hour;
     await refresh();
-    expect((await get(`jobs/${alert.vacancy_id}`)).observations).toHaveLength(3);
+    expect((await get<{ observations: unknown[] }>(`jobs/${alert.vacancy_id}`)).observations).toHaveLength(3);
     await app.close();
     app = startServer(options);
-    expect(await get("job-alerts")).toEqual([expect.objectContaining({ id: alert.id, read_at: expect.any(String) })]);
-    expect((await get("applications")).total).toBe(0);
+    expect(await get<unknown[]>("job-alerts")).toEqual([expect.objectContaining({ id: alert.id, read_at: expect.any(String) })]);
+    expect((await get<{ total: number }>("applications")).total).toBe(0);
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }); }
 });
 

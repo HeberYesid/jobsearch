@@ -402,7 +402,7 @@ export function extractNextData(html: string): unknown[] {
     }
   }
 
-  const assignments = html.matchAll(/(?:window|self)\.__[A-Z0-9_]+\s*=\s*([\[{])/gi)
+  const assignments = html.matchAll(/(?:window|self)\.__[A-Z0-9_]+\s*=\s*([[{])/gi)
   for (const assignment of assignments) {
     const start = (assignment.index ?? 0) + assignment[0].lastIndexOf(assignment[1])
     const fragment = extractBalanced(html, start)
@@ -461,10 +461,6 @@ function findElementBounds(html: string, start: number, tag: string): ElementBou
     if (depth === 0) return { closeStart: match.index, end: match.index + match[0].length }
   }
   return null
-}
-
-function findElementEnd(html: string, start: number, tag: string): number | null {
-  return findElementBounds(html, start, tag)?.end ?? null
 }
 
 function markedElements(html: string, marker: RegExp): ElementBlock[] {

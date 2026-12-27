@@ -19,7 +19,7 @@ export async function apiFetch<T>(url: string): Promise<T> {
       })
     } catch (e) {
       throw new Error(
-        `could not reach the Remotive API (${e instanceof Error ? e.message : String(e)})`,
+        `could not reach the Remotive API (${e instanceof Error ? e.message : String(e)})`, { cause: e },
       )
     }
 

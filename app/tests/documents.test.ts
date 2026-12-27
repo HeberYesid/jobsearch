@@ -61,7 +61,8 @@ test("documents use exact approved language claims, immutable application versio
     expect(() => docs.create({ ...input, blocks: [{ claim_id: "java", text: "Improved performance by 90% with Docker" }] })).toThrow();
     expect(() => docs.create({ ...input, language: "en" })).toThrow();
     const a = docs.create(input), b = docs.create(input);
-    const { content_policy: _contentPolicy, ...legacy } = a;
+    const legacy = { ...a };
+    delete legacy.content_policy;
     store.update("artifact", legacy);
     expect(docs.requiresNewDraft(docs.get(a.id))).toBe(true);
     expect(() => docs.review(a.id, true)).toThrow("puede incluir notas internas");

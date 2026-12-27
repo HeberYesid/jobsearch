@@ -8,8 +8,8 @@ import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const test = base.extend({
-  baseURL: async ({}, use) => {
-    const dataDir = await mkdtemp(join(tmpdir(), "jobsearch-e2e-"));
+  baseURL: async ({ browserName }, use) => {
+    const dataDir = await mkdtemp(join(tmpdir(), "jobsearch-e2e-" + browserName + "-"));
     try {
       const server = fork(fileURLToPath(new URL("./serve.ts", import.meta.url)), [dataDir], { execPath: "bun", execArgv: [] });
       const exited = new Promise<number | null>((resolve, reject) => {

@@ -103,7 +103,7 @@ export async function htmlFetch(url: string, options: FetchOptions = {}): Promis
         redirect: "follow",
       })
     } catch (error) {
-      throw new Error(`could not reach Indeed (${error instanceof Error ? error.message : String(error)})`)
+      throw new Error(`could not reach Indeed (${error instanceof Error ? error.message : String(error)})`, { cause: error })
     }
 
     const retryable = response.status === 429 || response.status >= 500

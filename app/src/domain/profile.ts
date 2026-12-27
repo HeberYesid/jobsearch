@@ -1,4 +1,4 @@
-import { AppError, array, choice, identifier, object, strings, text } from "../contracts";
+import { AppError, choice, identifier, object, strings, text } from "../contracts";
 import { occupationalScopeIds, type OccupationalScope } from "./occupational-scopes";
 
 export type Language = "es" | "en";

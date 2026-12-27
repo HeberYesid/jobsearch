@@ -1,4 +1,4 @@
-import { AppError, array, id, now, object, strings, text } from "../contracts";
+import { AppError, id, object, strings, text } from "../contracts";
 import { sources, type SourceId } from "../acquisition/registry";
 import { Store } from "../storage/database";
 import type { SearchCoordinator } from "./search";

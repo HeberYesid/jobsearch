@@ -49,7 +49,7 @@ test("accepted assistant notes remain readable after restart and show when their
   let app = startServer({ dataDir: dir, port: 0 }); cleanup.push(() => app.close());
   const post = async (path: string, input: unknown) => {
     const response = await fetch(new URL(`api/${path}`, app.url), { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(input) });
-    expect(response.status).toBe(201); return response.json() as Promise<Record<string, any>>;
+    expect(response.status).toBe(201); return response.json() as Promise<{ id: string; observation_id?: string; output_schema?: Record<string, unknown> }>;
   };
   const profile = await post("profile/versions", { approved: true, source_summary: "Synthetic notes fixture", preferences: {}, claims: [], evidence: [] });
   const posting = { title: "Synthetic internship", text: "Java required", language: "es", url: "https://example.org/notes-fixture" };

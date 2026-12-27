@@ -71,7 +71,7 @@ function parseJson(input: string): { body: string; fields: Record<string, unknow
   return { body, fields, links: urls(body) };
 }
 function detect(format: SourceImportFormat, content: string, originalUrl: string | null): DetectedSourceJob {
-  let body = content, fields: Record<string, unknown> = {}, links: string[] = [];
+  let body = content, fields: Record<string, unknown> = {}, links: string[];
   if (format === "eml") ({ body, links } = parseEml(content));
   else if (format === "html") { links = urls(content); body = stripHtml(content); }
   else if (format === "json") ({ body, fields, links } = parseJson(content));
@@ -84,7 +84,7 @@ function detect(format: SourceImportFormat, content: string, originalUrl: string
   const company = typeof fields.company === "string" ? clean(fields.company) : findField(body, ["company", "empresa", "employer"]);
   const location = typeof fields.location === "string" ? clean(fields.location) : findField(body, ["location", "ubicación", "ubicacion", "where"]);
   const applyCandidate = typeof fields.apply_url === "string" ? fields.apply_url : typeof fields.application_url === "string" ? fields.application_url : findField(body, ["apply", "apply url", "application", "postulación", "postulacion"]);
-  let applyUrl: string | null = null; try { applyUrl = applyCandidate ? safeUrl(applyCandidate, true) : null; } catch { applyUrl = null; }
+  let applyUrl: string | null; try { applyUrl = applyCandidate ? safeUrl(applyCandidate, true) : null; } catch { applyUrl = null; }
   const sourceUrl = originalUrl ?? (typeof fields.url === "string" ? safeUrl(fields.url, true) : format === "url" ? safeUrl(content) : null);
   const posted = typeof fields.posted_at === "string" ? fields.posted_at : findField(body, ["posted", "posted at", "publicado"]);
   const expires = typeof fields.expires_at === "string" ? fields.expires_at : findField(body, ["expires", "expires at", "expira"]);
@@ -122,7 +122,7 @@ export function commitSourceImport(w: Workspace, previewId: string, inputHash: s
   const job = w.captureJob({ title: d.title, company: d.company, location: d.location, text: d.description || d.title, language: d.language, url: captureUrl, apply_url: d.apply_url, posted_at: d.posted_at, source_url: d.source_url, canonical_url: canonical, discovery_url: d.source_url, expires_at: d.expires_at, ats_links: d.ats_links, source_import_id: preview.id, language_reviewed: false }, { source: preview.source_id, recordId: hash(`${preview.source_id}:${d.source_url ?? d.apply_url ?? d.title}`), fetchedAt: preview.captured_at });
   const enriched = { ...job, source_url: d.source_url, canonical_url: d.source_url ? canonicalUrl(d.source_url) : null, discovery_url: d.source_url, expires_at: job.expires_at ?? null, ats_links: d.ats_links, source_import_id: preview.id, source_snapshot_id: preview.id, captured_at: preview.captured_at, attribution: preview.source_id };
   w.store.update("job", enriched);
-  const observation = w.store.get<any>("observation", job.observation_id);
+  const observation = w.store.get("observation", job.observation_id);
   if (observation) w.store.update("observation", { ...observation, ...enriched, id: observation.id, raw: { ...(typeof observation.raw === "object" && observation.raw ? observation.raw : {}), source_import: preview } });
   for (const link of d.ats_links) w.store.insert("ats_observation", { id: id(), vacancy_id: job.id, source_import_id: preview.id, provider: link.provider, url: link.url, observed_at: preview.captured_at, original_source_url: d.source_url });
   return w.store.insert("source_import_commit", { id: id(), input_hash: inputHash, preview_id: preview.id, vacancy_id: job.id, observation_id: job.observation_id, ats_links: d.ats_links });

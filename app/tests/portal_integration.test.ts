@@ -72,7 +72,7 @@ test("la búsqueda guardada conserva filtros y requiere un permiso nuevo en cada
 
 test("HTTP source detail uses the same adapter and error contract", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jobsearch-portal-http-"));
-  const transport = async (url: string) => new Response(`<h1 class="top-card-layout__title">Backend Engineer</h1><a class="topcard__org-name-link" href="https://www.linkedin.com/company/acme">Acme</a><span class="topcard__flavor topcard__flavor--bullet">Remote</span><div class="show-more-less-html__markup">Build APIs</div>`);
+  const transport = async () => new Response(`<h1 class="top-card-layout__title">Backend Engineer</h1><a class="topcard__org-name-link" href="https://www.linkedin.com/company/acme">Acme</a><span class="topcard__flavor topcard__flavor--bullet">Remote</span><div class="show-more-less-html__markup">Build APIs</div>`);
   const app = startServer({ dataDir: dir, port: 0, sourceTransport: transport });
   cleanup.push(async () => { await app.close(); rmSync(dir, { recursive: true, force: true }); });
   const post = (body: unknown) => fetch(new URL("api/source-details", app.url), { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(body) });
