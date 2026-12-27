@@ -20,6 +20,7 @@ import type { MarketCollection } from "../services/market-collection";
 import type { WatchedBoards } from "../services/watched-boards";
 import { hiringContact } from "../services/hiring-contacts";
 import { todayInbox } from "../services/today";
+import { Networking } from "../services/networking";
 import { dailyDigest } from "../services/daily-digest";
 
 const pendingRequests = new WeakMap<Store, Map<string, { hash: string; path: string; promise: Promise<unknown> }>>();
@@ -55,6 +56,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
   let errorInput: Record<string, unknown> | undefined;
   try {
     if (request.method === "GET") {
+      if (path === "/api/networking") return json(new Networking(w).overview(url.searchParams.get("vacancy_id")));
       if (path === "/api/today") return json({ items: todayInbox(w), digest: dailyDigest(w) });
       if (path === "/api/health") return json({ status: "ready", schema_version: 1 });
       if (path === "/api/market/settings") return json(market.settings());
@@ -157,6 +159,8 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         return w.store.atomic(() => {
         let value: unknown;
         if (path === "/api/jobs") value = w.captureJob(input);
+        else if (path === "/api/networking/contacts") value = new Networking(w).save(input);
+        else if (parts[0] === "api" && parts[1] === "networking" && parts[2] === "contacts" && parts[4] === "conversations" && parts.length === 5) value = new Networking(w).log(parts[3]!, input);
         else if (path === "/api/market/settings") value = market.save(input);
         else if (path === "/api/contact") value = w.saveContact(input);
         else if (parts[1] === "jobs" && parts[3] === "language-review" && parts.length === 4) value = w.reviewJobLanguage(parts[2]!, input.language);

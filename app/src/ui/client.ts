@@ -20,6 +20,8 @@ import { displayTime, disclosure, el } from "./elements";
 import { createMarketApi } from "./market-api";
 import { marketView, jobSkillsView } from "./market";
 
+import { networkingView } from "./networking";
+
 initializeTheme();
 
 const root = document.querySelector<HTMLElement>("#content")!;
@@ -35,6 +37,7 @@ const navPaths: Record<string, string> = {
   today: "M4 6h16v15H4z M8 3v5 M16 3v5 M4 11h16 M8 15h3",
   jobs: "M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5",
   search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
+  networking: "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M2 20v-2a6 6 0 0 1 12 0v2 M17 9h5 M19.5 6.5v5",
   market: "M3 20h18 M5 16l5-6 4 3 5-8 M15 5h4v4",
   applications: "M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v3h4v-3",
   profile: "M20 21v-2a8 8 0 0 0-16 0v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
@@ -306,6 +309,7 @@ async function jobDetail(jobId: string) {
     } else if (paragraph) publication.append(el("p", paragraph));
   }
   reading.append(el("h3", "Publicación"), publication);
+  actions.append(button("Networking de la vacante", () => show("networking", true, job.id)));
   panel.append(facts, availabilityLabel, actions, reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
   heading.focus({ preventScroll: true });
   if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
@@ -1137,8 +1141,9 @@ async function today() {
   }
 }
 
-async function show(view: string, focusHeading = true) {
+async function show(view: string, focusHeading = true, networkingVacancyId?: string) {
   const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); })], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
+  views.networking = ["Networking", () => networkingView(root, api, networkingVacancyId)];
   views.today = ["Hoy", today];
   const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;
   document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
