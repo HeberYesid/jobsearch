@@ -6,8 +6,11 @@
 <link rel="stylesheet" href="popup.css">
 <main>
   <h1>Formulario de postulación</h1>
-  <label>Paquete local <input id="file" type="file" accept=".json,application/json"></label>
-  <section id="details" hidden></section>
+  <label>ID de esta extensión <input id="extension-id" readonly></label>
+  <label>Puerto de la app local <input id="port" type="number" min="1" max="65535" value="3210"></label>
+  <label>Código de autorización <input id="code" type="password" autocomplete="off"></label>
+  <button id="connect" type="button">Conectar con la app</button>
+  <section id="details"></section>
   <p id="status" role="status"></p>
   <button id="preview" type="button" disabled>Previsualizar campos</button>
   <fieldset id="fields" hidden><legend>Campos para rellenar</legend></fieldset>

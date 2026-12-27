@@ -8,6 +8,7 @@ import { Schedules } from "./services/schedules";
 import { MarketCollection } from "./services/market-collection";
 import type { Transport } from "./acquisition/http";
 import { WatchedBoards } from "./services/watched-boards";
+import { extensionOrigin, redemptionPath } from "./services/autofill";
 
 export function startServer(options: { dataDir?: string; port?: number; fallbackOnOccupied?: boolean; sourceTransport?: Transport; clock?: () => number } = {}) {
   const preferredPort = options.port ?? 3210;
@@ -29,9 +30,12 @@ export function startServer(options: { dataDir?: string; port?: number; fallback
           async fetch(request) {
             const url = new URL(request.url);
             const origin = `http://127.0.0.1:${server.port}`;
+            const requester = request.headers.get("origin");
+            const redemption = url.pathname === redemptionPath && request.method === "POST" && !url.search &&
+              extensionOrigin.test(requester ?? "");
             if (request.headers.get("host") !== `127.0.0.1:${server.port}` ||
-                (request.headers.has("origin") && request.headers.get("origin") !== origin) ||
-                request.headers.get("sec-fetch-site") === "cross-site") {
+                (!redemption && ((requester !== null && requester !== origin) ||
+                  request.headers.get("sec-fetch-site") === "cross-site"))) {
               return Response.json({ error: { code: "FORBIDDEN_ORIGIN", message: "Acceso local rechazado.", retryable: false } }, { status: 403 });
             }
             // La actualización puede esperar varios lotes de fuentes (15 s por fuente).

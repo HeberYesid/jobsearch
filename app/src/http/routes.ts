@@ -25,6 +25,7 @@ import { jobMatch, setMatchDisposition } from "../services/automatic-matching";
 import { todayInbox } from "../services/today";
 import { Networking } from "../services/networking";
 import { dailyDigest } from "../services/daily-digest";
+import { authorize, bank, extensionOrigin, redeem, redemptionPath, updateBank } from "../services/autofill";
 
 const pendingRequests = new WeakMap<Store, Map<string, { hash: string; path: string; promise: Promise<unknown> }>>();
 
@@ -64,6 +65,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         const asOf = Date.now();
         return json({ items: todayInbox(w, asOf), digest: dailyDigest(w), networking_reminders: new Networking(w).reminders(asOf) });
       }
+      if (path === "/api/autofill/bank") return json(bank(w));
       if (path === "/api/health") return json({ status: "ready", schema_version: 1 });
       if (path === "/api/market/settings") return json(market.settings());
       if (path === "/api/market" || path === "/api/market/evidence") {
@@ -143,6 +145,13 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (path === "/api/duplicate-suggestions") return json(w.possibleDuplicates());
     }
     if (request.method === "POST") {
+      if (path === redemptionPath) {
+        const origin = request.headers.get("origin") ?? "";
+        if (url.search || !extensionOrigin.test(origin)) throw new AppError("AUTOFILL_DENIED", "Origen de extensión inválido.", 403);
+        return json(redeem(w, origin, await readBody(request)));
+      }
+      if (path === "/api/autofill/authorize") return json(authorize(w, await readBody(request)), 201);
+      if (path === "/api/autofill/bank") return json(updateBank(w, await readBody(request)));
       const input = await readBody(request); errorInput = input;
       const key = text(request.headers.get("idempotency-key"), "idempotency-key", false, 200);
       const requestHash = hash({ path, input });

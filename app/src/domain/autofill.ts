@@ -1,4 +1,4 @@
-import { eligible, type Language, type Profile } from "./profile";
+import { eligible, type Contact, type Language, type Profile } from "./profile";
 
 export type Answer = {
   id: string;
@@ -23,4 +23,19 @@ export function currentAnswers(history: Answer[], profile: Profile, language: La
   const latest = new Map(history.map(answer => [answer.id, answer]));
   const wording = new Map(eligible(profile, language).usable.map(claim => [claim.id, claim.variants[language]]));
   return [...latest.values()].filter(answer => !answer.disabled && answer.language === language && wording.get(answer.claim) === answer.wording);
+}
+export function approvedContact(contact: Contact | null) {
+  if (!contact?.approved_at) return {};
+  const fields: Record<string, string> = {};
+  for (const key of ["name", "email", "phone"] as const) {
+    if (contact[key]) fields[key] = contact[key];
+  }
+  for (const [key, pattern] of [
+    ["linkedin", /^https:\/\/(?:www\.)?linkedin\.com\/in\/[\w%.-]+\/?$/i],
+    ["github", /^https:\/\/(?:www\.)?github\.com\/[\w-]+\/?$/i],
+  ] as const) {
+    const links = [...new Set(contact.links.filter(link => pattern.test(link)))];
+    if (links.length === 1) fields[key] = links[0]!;
+  }
+  return fields;
 }

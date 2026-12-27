@@ -664,7 +664,7 @@ async function applications(page = 0) {
   root.replaceChildren(el("p", "Prepara, registra avances y define tu siguiente paso. Solo registra un envío cuando realmente se haya completado."));
   const { items, total } = await api<{ items: Application[]; total: number }>(`applications?limit=100&offset=${page * 100}`);
   const activeProfile = profiles.at(-1);
-  if (activeProfile) root.append(answerBank(activeProfile));
+  if (activeProfile) root.append(answerBank(activeProfile, api));
   if (!items.length) {
     const empty = el("section", undefined, "application");
     empty.append(el("h2", "Aún no tienes postulaciones"), el("p", "Abre una vacante y elige «Preparar postulación». Para empezar, puedes volver a tus vacantes guardadas."), button("Ir a mis vacantes", () => show("jobs")));
@@ -697,7 +697,7 @@ async function applications(page = 0) {
       ]);
       if (current.job.observation_id !== job.observation_id) throw new Error("La vacante cambió. Vuelve a abrir la postulación.");
       return { profile: versions.items.at(-1), contact, artifacts };
-    }, download));
+    }, api));
     if (p) panel.append(await documentView(p, job, a));
     const next = form("Siguiente paso", "Guardar siguiente paso", async d => { const due = String(d.get("due_at") ?? ""); await api(`applications/${a.id}/events`, { type: "next_action", key: crypto.randomUUID(), notes: String(d.get("notes")), ...(due ? { due_at: new Date(due).toISOString() } : {}) }); await applications(); status.textContent = "Siguiente paso guardado."; });
     const nextNotes = field(next, "notes", "Qué harás después", "text", true, a.next_action ?? "");

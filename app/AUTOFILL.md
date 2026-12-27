@@ -1,28 +1,25 @@
 # Preparar formularios externos
 
-En **Postulaciones → Banco de respuestas frecuentes (ES / EN)**, elige el idioma, escribe la pregunta y selecciona la redacción aprobada en **Mi perfil**. Guarda la versión con **Aprobar y guardar versión**. Para actualizar una respuesta, elige su entrada y aprueba otra versión. Retirarla la excluye de futuras exportaciones. Las versiones históricas se conservan en el almacenamiento del navegador, por origen y puerto de la app. Los respaldos del servidor no incluyen ese almacenamiento.
+1. Carga `app/extension/autofill` como extensión descomprimida desde `chrome://extensions` o `edge://extensions`, con **Modo de desarrollador** activado. Copia el ID que muestra la extensión.
+2. En **Postulaciones → Documentos, historial y avances → Preparar formulario externo**, indica la URL exacta (incluidos parámetros y fragmento) y el ID de la extensión. Carga las opciones vigentes y marca los datos que quieres compartir. Para educación, experiencia y respuestas del banco, escribe la etiqueta exacta de cada pregunta. Si eliges un CV, podrás ver si contiene la afirmación correspondiente.
+3. Pulsa **Autorizar selección durante 5 minutos** y copia el código. Abre la extensión desde la pestaña de la vacante, indica el puerto que muestra la app, pega el código y conecta. Cuando el navegador lo solicite, permite el acceso a `http://127.0.0.1` para alcanzar el puerto local. Cada código se canjea una vez y la sesión vive en el panel hasta que cierres el panel o termine el plazo original.
+4. Pulsa **Previsualizar campos**, revisa cada valor, marca los campos deseados y pulsa **Rellenar seleccionados**. Vuelve a previsualizar si aparecen campos en la misma URL. Si cambia la URL, el perfil, el contacto seleccionado, una respuesta seleccionada o la vigencia del CV, prepara una nueva autorización.
+5. Revisa lo escrito en el portal. Adjunta el CV y envía el formulario manualmente.
 
-En la postulación, abre **Documentos, historial y avances → Preparar formulario externo**. Confirma la URL exacta del formulario, incluida la ruta, los parámetros y el fragmento. Carga las opciones vigentes y selecciona los datos de contacto autorizados, las respuestas en el idioma de la vacante y, si corresponde, la versión del CV. Puedes especificar cómo está redactada cada pregunta en esa vacante y comprobar si la afirmación figura en el CV. Exporta la selección a un archivo JSON.
+La app transmite los datos seleccionados directamente sobre loopback. El código se pega en el panel y viaja en el cuerpo de la solicitud. La extensión requiere una URL exacta y un documento principal. Se admiten entradas de texto, URL, correo, teléfono, número, áreas de texto, listas de selección única, grupos de radio con leyenda y casillas afirmativas. Las opciones deben coincidir con el texto aprobado. Los campos con valores, ambiguos, ocultos o sensibles, los archivos, los marcos embebidos y los controles personalizados requieren intervención manual. La página recibe eventos `input` y `change` y puede ejecutar su propia lógica.
 
-## Instalar la extensión local
+## Banco bilingüe y respaldo
 
-1. En Chrome abre `chrome://extensions`. En Edge abre `edge://extensions`.
-2. Activa **Modo de desarrollador**, pulsa **Cargar descomprimida** y selecciona la carpeta `app/extension/autofill`.
-3. Abre la URL exacta de la vacante, pulsa **Postulaciones locales** en la barra de extensiones y abre el JSON que exportaste.
-4. Pulsa **Previsualizar campos**, revisa etiquetas y valores, selecciona los campos y pulsa **Rellenar seleccionados**. Revisa el resultado en la página. Si el portal cambia de URL, genera un paquete con la nueva URL.
-5. Usa manualmente las respuestas del paquete, adjunta el CV elegido y completa el envío desde el portal.
+En **Postulaciones → Banco de respuestas frecuentes (ES / EN)**, elige el idioma, escribe la pregunta, selecciona una afirmación aprobada del perfil y guarda una versión. Retirar una respuesta conserva su historial y la excluye de conexiones futuras. Cada idioma conserva sus propias versiones.
 
-El JSON contiene la selección en texto claro. Usa archivos exportados por ti y elimínalos cuando termines. Retirar una respuesta o cambiar el perfil solo afecta exportaciones futuras. La extensión conserva el paquete en memoria mientras el panel está abierto y usa únicamente `activeTab` y `scripting`. La app conserva sus controles de acceso por loopback.
+Si usabas la versión anterior, visita la app desde el mismo perfil del navegador y origen (incluido el puerto) y pulsa **Importar historial de este navegador**. Repite desde cada origen que contenga historial. La app elimina la copia local que logró importar y conserva el origen ante errores o conflictos. La importación se puede repetir sin duplicar versiones. El banco de SQLite queda incluido en los respaldos normales del servidor. Los códigos y sesiones en memoria se pierden al reiniciar y no forman parte del respaldo.
 
-El rellenado se limita a nombre completo, correo y teléfono en campos de texto visibles, vacíos y con etiquetas reconocidas en el documento principal. Los formularios embebidos, etiquetas ambiguas, preguntas de selección, credenciales, datos sensibles y archivos requieren intervención manual. Al rellenar, la página recibe los valores y puede ejecutar su propia lógica. La extensión no envía el formulario ni cambia el estado de la postulación.
+## Pruebas sintéticas
 
-## Prueba local
-
-Con las dependencias de `app` y el Chromium de Playwright ya instalados, ejecuta desde `app`:
+Desde `app`, con Bun, Playwright y el Chromium completo de Playwright instalados:
 
 ```powershell
 bun run typecheck
+bun test tests/autofill.test.ts
 bun run test:e2e autofill.browser.ts
 ```
-
-La prueba intercepta una URL local y usa un formulario sintético sin conexiones externas ni datos reales.

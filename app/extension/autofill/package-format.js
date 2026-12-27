@@ -13,7 +13,7 @@ export function readPackage(raw) {
     throw new Error("URL del paquete inválida.");
   }
   for (const [key, value] of Object.entries(data.contact)) {
-    if (!["name", "email", "phone"].includes(key) || !validText(value, 320) || /[\r\n]/.test(value)) {
+    if (!["name", "email", "phone", "linkedin", "github"].includes(key) || !validText(value, 320) || /[\r\n]/.test(value)) {
       throw new Error("Dato de contacto inválido.");
     }
   }

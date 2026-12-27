@@ -14,7 +14,7 @@ import { recencyTime, vacancyDates, type Recency } from "./recency";
 
 /** Domain boundary shared by HTTP, UI and future loopback CLI clients. */
 export class Workspace {
-  constructor(readonly store: Store, private clock = Date.now) {}
+  constructor(readonly store: Store, readonly clock = Date.now) {}
   contact() { return this.store.list<Contact>("candidate_contact").at(-1) ?? null; }
   saveContact(value: unknown): Contact {
     const input = object(value);
