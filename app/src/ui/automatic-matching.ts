@@ -16,9 +16,9 @@ function requirementRow(row: AutoRequirement) {
 }
 
 export function matchingPanel(match: AutoMatch, disposition: MatchDisposition,
-  onDecision: (value: MatchDisposition) => Promise<void>, compact = false) {
+  onDecision: (value: MatchDisposition) => Promise<void>) {
   const panel = el("section");
-  panel.append(el(compact ? "h3" : "h2", "Coincidencia automática"),
+  panel.append(el("h3", "Coincidencia automática"),
     el("p", match.profile_version
       ? `${match.blocked ? "Incompatibilidad detectada. " : ""}${match.score === null ? "Sin puntaje." : `${match.score}/100.`} ${match.coverage.known}/${match.coverage.total} comprobados · ${match.coverage.unknown} por confirmar.`
       : "Aprueba la versión actual de tu perfil para calcular el puntaje."),

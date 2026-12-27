@@ -110,6 +110,10 @@ Abre **Hoy** para ver hasta cinco vacantes guardadas. La bandeja se recalcula al
 
 Cada ficha muestra el motivo, los requisitos sustentados, lo que falta por confirmar y el cierre si se conoce. «Remoto» por sí solo deja el país por confirmar. **Revisar vacante** abre la publicación y su comparación de requisitos. Las ofertas cerradas, vencidas, vinculadas como duplicado o que ya tienen una postulación se omiten.
 
+En **Coincidencia automática**, abre **Citas y evidencia de la coincidencia** para contrastar cada conclusión con la oferta y tu perfil aprobado. El puntaje estima compatibilidad entre los datos conocidos. Revisa también los requisitos pendientes y las incompatibilidades. **Descartar de Hoy** retira la oferta de la bandeja. Puedes abrirla en **Vacantes** y elegir **Quitar decisión**. La evaluación manual se conserva. [Cómo se calcula la coincidencia](app/MATCHING.md).
+
+En la ficha, **Networking de la vacante** permite registrar un contacto, preparar un mensaje y fijar un recordatorio. Consulta **Networking** para revisar todos los seguimientos. Tú decides cuándo enviar el mensaje. [Guía de contactos y referidos](app/NETWORKING.md).
+
 ### Guardar una publicación
 
 En **Vacantes**, abre **Guardar una vacante** y completa cargo, empresa si aparece, enlace original, texto completo, idioma, ubicación y salario tal como aparecen. Puedes indicar la fecha original si figura en la fuente. Los campos ausentes quedan desconocidos. La fuente manual conserva el texto original y la fecha de captura.
@@ -144,11 +148,13 @@ En **Buscar**, escribe términos separados por comas, selecciona las fuentes y e
 
 En **Importar y respaldar**, puedes procesar una alerta o una oferta guardada como `.eml`, HTML, texto, enlace o JSON. La vista previa detecta cargo, empresa, ubicación, enlace de postulación y enlaces Greenhouse, Lever, Ashby, Workable o Workday. Necesitas un cargo y al menos un enlace de origen o de postulación. Si faltan empresa, ubicación o el enlace de postulación, puedes confirmar esos datos faltantes antes de guardar. La importación no inicia sesión, reutiliza cookies ni envía postulaciones; la observación original y cualquier observación ATS relacionada se conservan por separado.
 
-### Seguir empresas en Ashby
+### Seguir empresas en Ashby, Greenhouse y Lever
 
-En **Buscar → Empresas vigiladas**, abre **Añadir tablero de Ashby**. Usa el enlace público del tablero (`https://jobs.ashbyhq.com/empresa`), escribe un nombre y separa por comas los términos del cargo que te interesan. Puedes mantener hasta 20 tableros activos. **Actualizar tablero** establece el inventario la primera vez, sin emitir avisos. Después, un cargo nuevo que coincide con tus términos y admite Colombia según la fuente genera un aviso dentro de la app; una ubicación ambigua queda para revisión en **Vacantes**. Abre el aviso para ver la ficha y marcarlo como leído.
+En **Buscar → Empresas vigiladas**, abre **Añadir tablero**. Usa el enlace público del tablero (`https://jobs.ashbyhq.com/empresa`), escribe un nombre y separa por comas los términos del cargo que te interesan. Puedes mantener hasta 20 tableros activos. **Actualizar tablero** establece el inventario la primera vez, sin emitir avisos. Después, un cargo nuevo que coincide con tus términos y admite Colombia según la fuente genera un aviso dentro de la app; una ubicación ambigua queda para revisión en **Vacantes**. Abre el aviso para ver la ficha y marcarlo como leído.
 
 En **Ajustes del tablero** puedes activar la revisión cada hora o pausar el tablero. El PC y la app deben estar en marcha. Las consultas manuales y automáticas comparten la caché y respetan las pausas del proveedor, así que el siguiente intento puede tardar más de una hora. Pausar el tablero conserva tus vacantes y postulaciones. Este flujo usa la API pública y no requiere suscripciones ni credenciales (**$0**).
+
+En **Notificaciones** puedes activar los avisos de escritorio o Telegram. Para Telegram, configura las variables de entorno `JOBSEARCH_RADAR_TELEGRAM_TOKEN` y `JOBSEARCH_RADAR_TELEGRAM_CHAT_ID` antes de iniciar el servidor. El aviso indica cuántas novedades hay. Mantén las credenciales fuera del repositorio. [Configuración del radar](app/RADAR.md).
 
 ### Programación local
 
@@ -174,6 +180,10 @@ En **Hoy → Resumen diario** verás las vacantes abiertas guardadas por primera
 En **Entregables que pide la vacante**, anota solo lo que solicita la publicación: por ejemplo, CV y portafolio, o carta y respuestas si las pide. Marca qué elementos están listos. Si cambia la publicación, revisa otra vez la lista. La lista del último CV sigue disponible para comprobar el estado de ese documento.
 
 La redacción nueva debe aprobarse primero en **Mi perfil**. El contenido se construye con afirmaciones elegibles para el idioma de la publicación; las brechas no se rellenan con palabras clave.
+
+### Preparar un formulario externo
+
+Con una versión del perfil guardada, abre **Postulaciones → Banco de respuestas frecuentes**. Revisa y aprueba cada respuesta en su idioma. En **Documentos, historial y avances → Preparar formulario externo**, selecciona los datos de la postulación y exporta el paquete para la extensión de Chrome o Edge. El JSON contiene datos personales en texto claro. Guárdalo en un lugar privado y elimínalo al terminar. Comprueba el destino y cada campo antes de rellenarlo. Adjunta el CV, revisa las respuestas y envía el formulario en el portal. El banco se guarda en el navegador por origen y puerto, fuera del respaldo del servidor. [Instalación de la extensión](app/AUTOFILL.md).
 
 ### Registrar un envío
 
@@ -220,6 +230,8 @@ En **Respaldo local**, pulsa **Crear respaldo privado**, guarda el identificador
 **Resultados** distingue vacantes descubiertas, evaluaciones, postulaciones en preparación, envíos de la cohorte, respuestas, entrevistas, rondas, ofertas y rechazos. Puedes filtrar por fechas y elegir los días de madurez de una postulación reciente. El silencio no se interpreta como rechazo. Los conteos son descriptivos y no prueban causalidad ni cobertura total de Internet.
 
 Las agrupaciones por documento pueden solaparse. Si no vinculaste un documento al registrar el envío, aparecerá como versión no registrada.
+
+En **Entrevistas y tiempos de respuesta**, compara los envíos por fuente, familia de cargo, idioma y versión del CV. Al registrar un envío, identifica el CV que usaste o deja la versión desconocida. Revisa el número de envíos con suficiente tiempo de observación antes de comparar tasas. El **Informe semanal** reúne los próximos pasos. [Guía de analítica](app/ANALYTICS.md).
 
 ## 14. Errores frecuentes
 

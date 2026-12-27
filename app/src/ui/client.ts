@@ -1188,7 +1188,7 @@ async function today() {
     card.append(matchingPanel(item.match, item.disposition, async value => {
       await api(`jobs/${item.id}/match-disposition`, { disposition: value });
       if (card.isConnected) await today();
-    }, true));
+    }));
     card.append(el("p", item.deadline ? "Cierre: " + displayTime(item.deadline) + " (Bogotá)." : "Cierre sin fecha publicada."),
       button("Revisar vacante", async () => { await show("jobs"); await jobDetail(item.id); }));
     root.append(card);

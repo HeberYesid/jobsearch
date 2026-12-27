@@ -69,6 +69,29 @@ test("Hoy muestra pendientes y abre la vacante seleccionada", async ({ page }) =
   await expect(page.locator("#job-detail h2")).toHaveText("Backend de prueba");
 });
 
+test("una vacante conecta la coincidencia, los contactos y la preparación con el resto de vistas", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const navigate = (view: string) => page.locator(`button[data-view="${view}"]`).click();
+  const title = "Backend remoto de prueba";
+  await page.goto("/");
+  await saveVacancy(page, title, "Se requiere Python. Trabajo remoto.");
+  await expect(page.getByRole("heading", { name: "Coincidencia automática" })).toBeVisible();
+  await page.getByRole("button", { name: "Networking de la vacante" }).click();
+  await expect(page.getByRole("heading", { name: new RegExp(title) })).toBeVisible();
+  await expect(page.getByText("Añadir contacto", { exact: true })).toBeVisible();
+  await navigate("today");
+  await page.getByRole("button", { name: "Revisar vacante" }).click();
+  await page.getByRole("button", { name: "Preparar postulación" }).click();
+  await page.getByText("Documentos, historial y avances", { exact: true }).click();
+  await expect(page.getByText("Preparar formulario externo", { exact: true })).toBeVisible();
+  await navigate("search");
+  await expect(page.getByText(/tableros públicos de Ashby, Greenhouse y Lever/)).toBeVisible();
+  await navigate("outcomes");
+  await expect(page.getByRole("heading", { name: "Informe semanal" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante", async ({ page }) => {
   const title = "Práctica backend de prueba";
   const quote = "Se requiere Python.";
@@ -88,6 +111,8 @@ test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante"
   await profile.getByLabel("Confirmo mi contribución y apruebo esta redacción en español.").check();
   await profile.getByRole("button", { name: "Guardar nueva versión del perfil" }).click();
   await expect(status).toContainText("Nueva versión guardada");
+  await page.locator('button[data-view="applications"]').click();
+  await expect(page.getByText(/Banco de respuestas frecuentes/)).toBeVisible();
 
   await page.getByRole("button", { name: "Vacantes", exact: true }).click();
   await saveVacancy(page, title, `${quote} Se aceptan proyectos académicos.`);
