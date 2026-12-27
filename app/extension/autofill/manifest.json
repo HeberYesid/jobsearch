@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Postulaciones locales",
+  "version": "1.0.0",
+  "minimum_chrome_version": "106",
+  "description": "Previsualiza y rellena datos de contacto seleccionados para una postulación.",
+  "permissions": ["activeTab", "scripting"],
+  "action": { "default_popup": "popup.html" }
+}

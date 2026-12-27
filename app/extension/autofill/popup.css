@@ -1,0 +1,8 @@
+:root { color-scheme: light dark; font: 14px system-ui, sans-serif; }
+body { width: 360px; margin: 16px; }
+h1 { font-size: 1.25rem; }
+label { display: block; margin: 8px 0; }
+input[type=file] { display: block; margin-top: 6px; max-width: 100%; }
+fieldset { margin: 12px 0; }
+button { padding: 6px 8px; }
+p, label, dd { overflow-wrap: anywhere; white-space: pre-wrap; }

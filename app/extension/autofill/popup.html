@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Postulaciones locales</title>
+<link rel="stylesheet" href="popup.css">
+<main>
+  <h1>Formulario de postulación</h1>
+  <label>Paquete local <input id="file" type="file" accept=".json,application/json"></label>
+  <section id="details" hidden></section>
+  <p id="status" role="status"></p>
+  <button id="preview" type="button" disabled>Previsualizar campos</button>
+  <fieldset id="fields" hidden><legend>Campos para rellenar</legend></fieldset>
+  <button id="apply" type="button" disabled>Rellenar seleccionados</button>
+</main>
+<script type="module" src="popup.js"></script>
+</html>

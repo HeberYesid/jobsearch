@@ -1,5 +1,6 @@
 import { developmentKeywords } from "../domain/development-search";
 import type { Job, JobDate, JobDates } from "../domain/jobs";
+import { answerBank, vacancyAutofill } from "./autofill";
 import type { Application, ApplicationEvent, DeliveryItem } from "../domain/applications";
 import type { Contact, Profile } from "../domain/profile";
 import { occupationalScopes } from "../domain/occupational-scopes";
@@ -652,6 +653,8 @@ async function applications(page = 0) {
   await loadProfiles();
   root.replaceChildren(el("p", "Prepara, registra avances y define tu siguiente paso. Solo registra un envío cuando realmente se haya completado."));
   const { items, total } = await api<{ items: Application[]; total: number }>(`applications?limit=100&offset=${page * 100}`);
+  const activeProfile = profiles.at(-1);
+  if (activeProfile) root.append(answerBank(activeProfile));
   if (!items.length) {
     const empty = el("section", undefined, "application");
     empty.append(el("h2", "Aún no tienes postulaciones"), el("p", "Abre una vacante y elige «Preparar postulación». Para empezar, puedes volver a tus vacantes guardadas."), button("Ir a mis vacantes", () => show("jobs")));
@@ -675,6 +678,16 @@ async function applications(page = 0) {
     field(correction, "notes", "Motivo de la corrección", "textarea", true); field(correction, "occurred_at", "Cuándo confirmaste la corrección", "datetime-local", true); panel.append(disclosure("Corregir un registro sin borrar su historial", correction));
     const p = profiles.at(-1);
     panel.append(deliveryView(a, checklist));
+    panel.append(vacancyAutofill(job, a.id, async () => {
+      const [versions, contact, artifacts, current] = await Promise.all([
+        api<{ items: Profile[] }>("profile/versions"),
+        api<Contact | null>("contact"),
+        api<(Artifact & { requires_new_draft: boolean })[]>(`artifacts?application_id=${a.id}`),
+        api<{ job: Job }>(`jobs/${job.id}`),
+      ]);
+      if (current.job.observation_id !== job.observation_id) throw new Error("La vacante cambió. Vuelve a abrir la postulación.");
+      return { profile: versions.items.at(-1), contact, artifacts };
+    }, download));
     if (p) panel.append(await documentView(p, job, a));
     const next = form("Siguiente paso", "Guardar siguiente paso", async d => { const due = String(d.get("due_at") ?? ""); await api(`applications/${a.id}/events`, { type: "next_action", key: crypto.randomUUID(), notes: String(d.get("notes")), ...(due ? { due_at: new Date(due).toISOString() } : {}) }); await applications(); status.textContent = "Siguiente paso guardado."; });
     const nextNotes = field(next, "notes", "Qué harás después", "text", true, a.next_action ?? "");
