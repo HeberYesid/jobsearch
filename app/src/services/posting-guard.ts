@@ -21,7 +21,7 @@ const URL = /https?:\/\/[^\s)<>]+/gi;
 export function guardPosting(value: unknown): PostingGuardResult {
   const raw = typeof value === "string" ? value : "";
   if (!raw.trim()) return { cleanedText: "", guard: "unparseable", warnings: ["empty_posting"], instructionLines: [], links: [], rawHash: hash(raw) };
-  let text = raw
+  const text = raw
     .replace(/<!--[\s\S]*?-->/g, "\n")
     .replace(/<\s*(script|style|template|noscript)[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, "\n")
     .replace(/<([a-z][^>]*\s(?:hidden|aria-hidden\s*=\s*["']?true|style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden)[^"']*)[^>]*)>[\s\S]*?<\/\s*[a-z][^>]*>/gi, "\n")

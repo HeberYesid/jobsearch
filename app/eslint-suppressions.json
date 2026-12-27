@@ -1,0 +1,206 @@
+{
+  ".opencode/skills/flexjobs-search/cli/src/helpers.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/freehire-search/cli/src/commands/detail.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/freehire-search/cli/src/helpers.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/getonboard-search/cli/src/commands/detail.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/getonboard-search/cli/src/helpers.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/glassdoor-search/cli/src/helpers.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    },
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/glassdoor-search/cli/src/http.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/google-ats-search/cli/src/helpers.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/indeed-search/cli/src/helpers.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/job-scraper/cli/src/state.ts": {
+    "preserve-caught-error": {
+      "count": 2
+    }
+  },
+  ".opencode/skills/linkedin-search/cli/src/commands/search.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/linkedin-search/cli/src/helpers.ts": {
+    "no-control-regex": {
+      "count": 1
+    },
+    "no-misleading-character-class": {
+      "count": 1
+    },
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/remoteok-search/cli/src/commands/detail.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/remoteok-search/cli/src/helpers.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/remotive-search/cli/src/commands/detail.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  ".opencode/skills/remotive-search/cli/src/helpers.ts": {
+    "preserve-caught-error": {
+      "count": 1
+    }
+  },
+  "app/e2e/workspace.browser.ts": {
+    "no-empty-pattern": {
+      "count": 1
+    }
+  },
+  "app/src/acquisition/adapters.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "app/src/cli.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    }
+  },
+  "app/src/domain/development-search.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "app/src/domain/profile.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "app/src/services/posting-guard.ts": {
+    "no-control-regex": {
+      "count": 1
+    }
+  },
+  "app/src/services/ranking.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "app/src/services/report.ts": {
+    "no-useless-escape": {
+      "count": 1
+    }
+  },
+  "app/src/services/schedules.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "app/src/services/search-contract.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "app/src/services/search.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 2
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "app/src/services/source-imports.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "no-useless-assignment": {
+      "count": 2
+    }
+  },
+  "app/src/services/workspace.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "app/src/ui/client.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    },
+    "@typescript-eslint/no-unused-vars": {
+      "count": 4
+    }
+  },
+  "app/tests/documents.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "app/tests/hiring-contacts.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 3
+    }
+  },
+  "app/tests/http.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 1
+    }
+  },
+  "app/tests/portal_contract.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "app/tests/portal_integration.test.ts": {
+    "@typescript-eslint/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "app/tests/watched-boards.test.ts": {
+    "@typescript-eslint/no-explicit-any": {
+      "count": 8
+    },
+    "prefer-const": {
+      "count": 1
+    }
+  }
+}
