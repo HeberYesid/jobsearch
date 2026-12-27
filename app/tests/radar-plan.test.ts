@@ -38,7 +38,8 @@ test("catálogo Workable, inventario, avisos, deduplicación y ejecución progra
     const boards = new WatchedBoards(workspace, new SearchCoordinator(workspace, { fetch, clock }), clock, notifications);
     const board = boards.save({ ...entry, automatic: true });
     expect(() => boards.save(entry)).toThrow();
-    expect(() => watchedJobs(source, { jobs: [posting("AAA"), posting("AAA")] })).toThrow();
+    expect(watchedJobs(source, { jobs: [posting("AAA", "Mexico"), posting("AAA")] }))
+      .toMatchObject([{ colombia_eligibility: "compatible", location_restrictions: ["Colombia", "Mexico"] }]);
     expect(await boards.refresh(board.id)).toMatchObject({ status: "success", new_alerts: 0 });
     expect(sent).toHaveLength(0);
     notifications.save({ telegram_enabled: true, telegram_details: true, email_enabled: true });

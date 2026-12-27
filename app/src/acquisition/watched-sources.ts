@@ -4,6 +4,7 @@ import { ashbyBoardPolicy, companyBoard } from "./registry";
 import { companyJobs } from "./technical-feeds";
 import type { Job } from "../domain/jobs";
 import { workableJobs, workablePublicDocs } from "./workable";
+import type { SourceJob } from "./adapters";
 
 export type BoardProvider = "ashby" | "greenhouse" | "lever" | "lever-eu" | "workable";
 export type BoardSource = { provider: BoardProvider; slug: string };
@@ -27,7 +28,7 @@ export function parseWatchedSource(value: unknown) {
 export function watchedPolicy({ provider, slug }: BoardSource) {
   if (provider === "ashby") return { ...ashbyBoardPolicy, endpoint: ashbyBoardPolicy.endpoint + encodeURIComponent(slug) };
   if (provider === "workable") return { ...ashbyBoardPolicy, id: provider, name: "Workable", attribution: "Workable",
-    endpoint: `https://www.workable.com/api/accounts/${encodeURIComponent(slug)}?details=true`, domains: ["www.workable.com"],
+    endpoint: `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(slug)}?details=true`, domains: ["apply.workable.com"],
     policy_url: workablePublicDocs, reviewed_at: "2026-12-27", cache_ms: 21_600_000, board_cooldown_ms: 21_600_000,
     board_daily_attempts: 4, chosen_daily_attempts: 80 };
   const board = companyBoard(provider, provider === "greenhouse" ? "Greenhouse" : "Lever", provider === "greenhouse" ? "Greenhouse" : "Lever", encodeURIComponent(slug), provider === "lever-eu");
@@ -35,7 +36,7 @@ export function watchedPolicy({ provider, slug }: BoardSource) {
     board_daily_attempts: board.chosen_daily_attempts, cooldown_ms: ashbyBoardPolicy.cooldown_ms, chosen_daily_attempts: 80 };
 }
 
-export function watchedJobs({ provider, slug }: BoardSource, payload: unknown) {
+export function watchedJobs({ provider, slug }: BoardSource, payload: unknown): (SourceJob & { publication_basis?: "latest" })[] {
   if (provider === "ashby") return ashbyJobs(slug, payload);
   if (provider === "workable") return workableJobs(slug, payload);
   if (provider === "greenhouse") {
