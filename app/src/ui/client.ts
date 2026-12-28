@@ -668,7 +668,7 @@ async function profile(returnJob?: string) {
   const latest = profiles.at(-1);
   if (latest) {
     const preferences = form("Preferencias de búsqueda confirmadas", "Guardar preferencias", async data => {
-      const { residence: _residence, city: _city, target: _target, accepted_modalities: _modalities, ...previous } = latest.preferences;
+      const previous = Object.fromEntries(Object.entries(latest.preferences).filter(([key]) => !["residence", "city", "target", "accepted_modalities"].includes(key)));
       const residence = String(data.get("residence")).trim(), city = String(data.get("city")).trim(), target = String(data.get("target")).trim();
       const modalities = data.getAll("modality").map(String);
       await api("profile/versions", { ...latest, preferences: { ...previous, ...(residence ? { residence } : {}), ...(city ? { city } : {}), ...(target ? { target } : {}), ...(modalities.length ? { accepted_modalities: modalities } : {}) } });
@@ -882,7 +882,7 @@ async function search() {
   const boardShortcut = button("Empresas vigiladas", () => document.getElementById("watched-title")?.focus());
   boardShortcut.className = "board-shortcut";
   const [sourceStatus, watched] = await Promise.all([
-    api<{ admitted: (Record<string, any> & { id: string; name?: string; state?: string; mode?: string; reviewed_at?: string; policy_url?: string; attribution?: string; schedulable?: boolean; user_action_required?: boolean; blocked_pending_review?: { reason?: string } | null; last_snapshot?: { fetched_at?: string } | null })[]; disabled: { id: string; reason?: string }[] }>("sources"),
+    api<{ admitted: (Record<string, unknown> & { request_budget?: { daily_attempts?: number }; id: string; name?: string; state?: string; mode?: string; reviewed_at?: string; policy_url?: string; attribution?: string; schedulable?: boolean; user_action_required?: boolean; blocked_pending_review?: { reason?: string } | null; last_snapshot?: { fetched_at?: string } | null })[]; disabled: { id: string; reason?: string }[] }>("sources"),
     watchedBoardsView(unread => { boardShortcut.textContent = unread ? `Empresas vigiladas (${unread} sin leer)` : "Empresas vigiladas"; }),
   ]);
   const searchIntro = el("div", undefined, "search-intro");

@@ -1,8 +1,10 @@
+import { cleanFeedHtml as cleanHtml, withoutTrailingSlashes } from "../../../../../tools/portal-runtime.js"
+export { cleanHtml }
 export const DEFAULT_BASE_URL = "https://freehire.dev"
 
 export function baseUrl(): string {
   const raw = (process.env.FREEHIRE_API_URL ?? "").trim()
-  return (raw || DEFAULT_BASE_URL).replace(/\/+$/, "")
+  return withoutTrailingSlashes((raw || DEFAULT_BASE_URL))
 }
 
 export function writeError(error: string, code: string): void {
@@ -31,7 +33,7 @@ export async function apiGet<T>(path: string): Promise<Envelope<T> | null> {
       })
     } catch (e) {
       throw new Error(
-        `could not reach the freehire API at ${baseUrl()} (${e instanceof Error ? e.message : String(e)})`,
+        `could not reach the freehire API at ${baseUrl()} (${e instanceof Error ? e.message : String(e)})`, { cause: e },
       )
     }
 
@@ -143,36 +145,6 @@ function formatSalary(e: FreehireJob["enrichment"]): string | null {
   const cur = e.salary_currency ? `${e.salary_currency} ` : ""
   if (e.salary_min != null && e.salary_max != null) return `${cur}${e.salary_min}–${e.salary_max}`
   return `${cur}${e.salary_min ?? e.salary_max}`
-}
-
-function numericEntity(cp: number): string {
-  return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ""
-}
-
-function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, dec) => numericEntity(parseInt(dec, 10)))
-    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hex) => numericEntity(parseInt(hex, 16)))
-    .replace(/&nbsp;/g, " ")
-}
-
-export function cleanHtml(html: string | null | undefined): string | null {
-  if (!html) return null
-  const withBreaks = html
-    .replace(/<\s*br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|li|ul|ol|div|h\d)>/gi, "\n")
-  const text = decodeHtmlEntities(withBreaks.replace(/<[^>]+>/g, " "))
-    .replace(/[ \t]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-  return text || null
 }
 
 export function normalizeSlug(input: string): string | null {

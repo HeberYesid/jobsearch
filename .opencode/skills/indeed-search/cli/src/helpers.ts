@@ -1,3 +1,4 @@
+import { withoutTrailingSlashes } from "../../../../../tools/portal-runtime.js"
 export const DEFAULT_BASE_URL = "https://www.indeed.com"
 export const SEARCH_PATH = "/jobs"
 export const DETAIL_PATH = "/viewjob"
@@ -35,7 +36,7 @@ export function normalizeBaseUrl(value?: string): string {
 
   parsed.search = ""
   parsed.hash = ""
-  parsed.pathname = parsed.pathname.replace(/\/+$/, "")
+  parsed.pathname = withoutTrailingSlashes(parsed.pathname)
   return parsed.toString().replace(/\/$/, "")
 }
 
@@ -103,7 +104,7 @@ export async function htmlFetch(url: string, options: FetchOptions = {}): Promis
         redirect: "follow",
       })
     } catch (error) {
-      throw new Error(`could not reach Indeed (${error instanceof Error ? error.message : String(error)})`)
+      throw new Error(`could not reach Indeed (${error instanceof Error ? error.message : String(error)})`, { cause: error })
     }
 
     const retryable = response.status === 429 || response.status >= 500
@@ -174,7 +175,7 @@ export function decodeHtmlEntities(text: string): string {
     .replace(/&apos;/gi, "'")
     .replace(/&nbsp;/gi, " ")
     .replace(/&#(\d+);/g, (_, decimal: string) => numericEntity(Number(decimal)))
-    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hexadecimal: string) => numericEntity(parseInt(hexadecimal, 16)))
+    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hexadecimal: string) => numericEntity(Number.parseInt(hexadecimal, 16)))
 }
 
 export function cleanHtml(value: string | null | undefined): string | null {
@@ -185,11 +186,11 @@ export function cleanHtml(value: string | null | undefined): string | null {
     .replace(/<([a-z][\w:-]*)\b[^>]*(?:\bhidden(?:\s|=|>)|aria-hidden\s*=\s*["']true["']|style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden)[^"']*["'])[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\s*\/\s*(p|li|ul|ol|div|section|article|h[1-6]|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<[^<>]+>/g, " ")
 
   const text = decodeHtmlEntities(withBreaks)
     .replace(/[ \t\f\r]+/g, " ")
-    .replace(/ *\n */g, "\n")
+    .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
   return text || null
@@ -682,10 +683,8 @@ function parseDomCard(chunk: string, providedId: string | null, baseUrl: string)
 export function parseJobCards(html: string, baseUrl = DEFAULT_BASE_URL): JobCard[] {
   const normalizedBase = normalizeBaseUrl(baseUrl)
   const jobs = parseEmbeddedJobs(html, normalizedBase)
-  const keyTags = /<[^>]*\bdata-(?:jk|jobkey|job-key)\s*=\s*["'][^"']+["'][^>]*>/gi
-  const keyMatches: RegExpExecArray[] = []
-  let keyMatch: RegExpExecArray | null
-  while ((keyMatch = keyTags.exec(html)) !== null) keyMatches.push(keyMatch)
+  const tags = [...html.matchAll(/<[^<>]+>/g)]
+  const keyMatches = tags.filter(match => dataJobKey(match[0]))
   for (let index = 0; index < keyMatches.length; index++) {
     const current = keyMatches[index]!
     const start = current.index
@@ -697,9 +696,10 @@ export function parseJobCards(html: string, baseUrl = DEFAULT_BASE_URL): JobCard
     if (job) jobs.push(job)
   }
 
-  const titleTags = /<[^>]*(?:\bclass\s*=\s*["'][^"']*(?:jobTitle|job-title)[^"']*["']|\bdata-testid\s*=\s*["'][^"']*job-title[^"']*["'])[^>]*>/gi
-  let titleMatch: RegExpExecArray | null
-  while ((titleMatch = titleTags.exec(html)) !== null) {
+  for (const titleMatch of tags) {
+    const tag = titleMatch[0]
+    if (!/job-?title/i.test(attributeValue(tag, "class") ?? "") &&
+        !/job-title/i.test(attributeValue(tag, "data-testid") ?? "")) continue
     const start = titleMatch.index
     const chunk = html.slice(Math.max(0, start - 2200), Math.min(html.length, start + 4200))
     const job = parseDomCard(chunk, null, normalizedBase)

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildSearchUrl as buildLinkedInSearchUrl, normalizeLinkedInId } from "../../.opencode/skills/linkedin-search/cli/src/helpers";
-import { buildSearchUrl as buildIndeedSearchUrl, normalizeBaseUrl } from "../../.opencode/skills/indeed-search/cli/src/helpers";
+import { normalizeBaseUrl } from "../../.opencode/skills/indeed-search/cli/src/helpers";
 import { indeedAdapter, linkedinAdapter } from "../src/acquisition/portal-contract";
 
 describe("shared portal contract", () => {

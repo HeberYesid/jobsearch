@@ -68,3 +68,5 @@ desktop.ini
 app/dist/
 app/**/.scratch/
 job_search_tracker.csv
+
+.opencode/skills/*/cli/.scratch/

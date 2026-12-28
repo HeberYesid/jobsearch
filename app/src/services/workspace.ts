@@ -366,7 +366,7 @@ export class Workspace {
       mkdirSync(directory, { recursive: true });
       const path = join(directory, "excerpt.txt");
       try { writeFileSync(path, e.excerpt, { flag: "wx" }); }
-      catch (error) { if (hash(readFileSync(path, "utf8")) !== e.hash) throw new AppError("EVIDENCE_HASH_MISMATCH"); }
+      catch { if (hash(readFileSync(path, "utf8")) !== e.hash) throw new AppError("EVIDENCE_HASH_MISMATCH"); }
     }
     return this.store.insert("profile", profile);
   }

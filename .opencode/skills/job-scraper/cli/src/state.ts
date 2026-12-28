@@ -154,13 +154,13 @@ export async function loadState(path = "job_scraper/seen_jobs.json"): Promise<Se
     text = await readFile(path, "utf8")
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { seen: {} }
-    throw new Error(`could not read scraper state at ${path}: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`could not read scraper state at ${path}: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
   }
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch (error) {
-    throw new Error(`scraper state at ${path} is invalid JSON: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`scraper state at ${path} is invalid JSON: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
   }
   if (!parsed || typeof parsed !== "object" || !("seen" in parsed) || !parsed.seen || typeof parsed.seen !== "object" || Array.isArray(parsed.seen)) {
     throw new Error(`scraper state at ${path} must contain an object named "seen"`)

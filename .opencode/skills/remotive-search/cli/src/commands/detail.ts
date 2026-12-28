@@ -1,4 +1,4 @@
-import { apiFetch, toDetail, writeError, API_BASE_URL, type RemotiveJob, type JobDetailResult } from "../helpers.js"
+import { apiFetch, toDetail, writeError, API_BASE_URL, type RemotiveJob } from "../helpers.js"
 
 export interface DetailOpts {
   id: string
@@ -12,24 +12,9 @@ interface RemotiveResponse {
 
 function normalizeNumericId(input: string): number | null {
   const trimmed = input.trim()
-  const num = parseInt(trimmed, 10)
-  if (isNaN(num) || String(num) !== trimmed) return null
+  const num = Number.parseInt(trimmed, 10)
+  if (Number.isNaN(num) || String(num) !== trimmed) return null
   return num
-}
-
-function renderPlain(job: JobDetailResult): string {
-  const lines = [job.title, `${job.company ?? "—"} · ${job.location ?? "—"}`]
-
-  const field = (label: string, value: string | null) => {
-    if (value) lines.push(`${label}: ${value}`)
-  }
-  field("Posted", job.date && job.date.slice(0, 10))
-  field("Category", job.category)
-  field("Salary", job.salary)
-  field("Tags", job.tags.length ? job.tags.join(", ") : null)
-
-  lines.push("", job.description ?? "(no description)", "", `URL: ${job.url}`, `id: ${job.id}`)
-  return lines.join("\n")
 }
 
 export async function runDetail(opts: DetailOpts): Promise<number> {

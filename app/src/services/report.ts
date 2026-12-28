@@ -22,7 +22,7 @@ export function reportModel(workspace: Workspace): ReportModel {
 }
 
 function escape(value: unknown): string {
-  return String(value ?? "").replace(/[&<>\"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
+  return String(value ?? "").replace(/[&<>"']/g, character => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]!);
 }
 
 export function renderReportHtml(model: ReportModel): string {

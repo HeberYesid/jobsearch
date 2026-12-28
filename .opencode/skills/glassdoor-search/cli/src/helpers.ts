@@ -1,6 +1,5 @@
-export const DEFAULT_BASE_URL = "https://www.glassdoor.com"
-export const SEARCH_PATH = "/Job/jobs.htm"
-export const NUMERIC_DETAIL_PATH = "/partner/jobListing.htm"
+import { getBaseUrl, buildDetailUrl, DEFAULT_BASE_URL } from "./http.js"
+export * from "./http.js"
 
 export type OutputFormat = "json" | "table" | "plain"
 
@@ -22,141 +21,6 @@ export interface JobDetail extends JobCard {
   seniority: string | null
   jobFunction: string | null
   skills: string[]
-}
-
-export interface FetchOptions {
-  maxRetries?: number
-  baseDelayMs?: number
-  sleep?: (milliseconds: number) => Promise<void>
-  fetchImpl?: typeof fetch
-}
-
-export function writeError(error: string, code: string): void {
-  process.stderr.write(JSON.stringify({ error, code }) + "\n")
-}
-
-export function getBaseUrl(value?: string): string {
-  const raw = (value ?? process.env.GLASSDOOR_BASE_URL ?? DEFAULT_BASE_URL).trim()
-  if (!raw) return DEFAULT_BASE_URL
-
-  let parsed: URL
-  try {
-    parsed = new URL(raw)
-  } catch {
-    throw new Error(`invalid GLASSDOOR_BASE_URL "${raw}"`)
-  }
-  if (parsed.protocol !== "https:") {
-    throw new Error("GLASSDOOR_BASE_URL must use https://")
-  }
-  if (parsed.username || parsed.password) throw new Error("GLASSDOOR_BASE_URL must not contain credentials")
-  return raw.replace(/\/+$/, "")
-}
-
-function joinBaseUrl(baseUrl: string, path: string): string {
-  return `${getBaseUrl(baseUrl)}${path.startsWith("/") ? path : `/${path}`}`
-}
-
-export interface SearchUrlOptions {
-  query?: string
-  location: string
-  jobage?: number
-  remote?: string
-  page?: number
-}
-
-export function remoteFilterValue(mode: string | undefined): string | null {
-  switch ((mode ?? "").toLowerCase().replace(/[_\s-]+/g, "")) {
-    case "remote":
-      return "1"
-    case "hybrid":
-      return "2"
-    case "onsite":
-      return "3"
-    default:
-      return null
-  }
-}
-
-export function buildSearchUrl(options: SearchUrlOptions, baseUrl = getBaseUrl()): string {
-  const params = new URLSearchParams()
-  if (options.query?.trim()) params.set("sc.keyword", options.query.trim())
-  params.set("locKeyword", options.location.trim())
-  if (options.jobage !== undefined && options.jobage > 0) {
-    params.set("fromAge", String(options.jobage))
-  }
-  const remote = remoteFilterValue(options.remote)
-  if (remote) params.set("remoteWorkType", remote)
-  params.set("p", String(Math.max(1, options.page ?? 1)))
-  return `${joinBaseUrl(baseUrl, SEARCH_PATH)}?${params.toString()}`
-}
-
-export function buildDetailUrl(idOrUrl: string, baseUrl = getBaseUrl()): string {
-  const value = idOrUrl.trim()
-  if (/^https?:\/\//i.test(value)) return value
-  if (/^\d+$/.test(value)) {
-    return `${joinBaseUrl(baseUrl, NUMERIC_DETAIL_PATH)}?jobListingId=${encodeURIComponent(value)}`
-  }
-  return `${joinBaseUrl(baseUrl, "/job-listing")}/${encodeURIComponent(value)}`
-}
-
-const USER_AGENT =
-  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
-  "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-
-function defaultSleep(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds))
-}
-
-export async function htmlFetch(url: string, options: FetchOptions = {}): Promise<string> {
-  let parsedUrl: URL
-  try {
-    parsedUrl = new URL(url)
-  } catch {
-    throw new Error(`invalid request URL "${url}"`)
-  }
-  if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password) {
-    throw new Error("Glassdoor requests must use HTTPS without embedded credentials")
-  }
-  const maxRetries = options.maxRetries ?? 4
-  const baseDelayMs = options.baseDelayMs ?? 300
-  const sleep = options.sleep ?? defaultSleep
-  const fetchImpl = options.fetchImpl ?? fetch
-  let delay = baseDelayMs
-
-  for (let attempt = 0; attempt <= maxRetries; attempt++) {
-    let response: Response
-    try {
-      response = await fetchImpl(url, {
-        headers: {
-          "User-Agent": USER_AGENT,
-          Accept: "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
-          "Accept-Language": "en-US,en;q=0.9",
-        },
-        redirect: "follow",
-      })
-    } catch (error) {
-      throw new Error(`request failed: ${error instanceof Error ? error.message : String(error)}`)
-    }
-
-    const transient = response.status === 429 || (response.status >= 500 && response.status <= 599)
-    if (transient) {
-      if (attempt === maxRetries) {
-        throw new Error(`request failed: ${response.status} ${response.statusText}`)
-      }
-      const jitter = Math.floor(Math.random() * Math.max(1, Math.min(250, delay)))
-      await sleep(delay + jitter)
-      delay = Math.min(delay * 2, 8000)
-      continue
-    }
-
-    if (response.status === 404) return ""
-    if (!response.ok) {
-      throw new Error(`request failed: ${response.status} ${response.statusText}`)
-    }
-    return await response.text()
-  }
-
-  throw new Error("request failed after retries")
 }
 
 function numericEntity(codePoint: number): string {
@@ -190,9 +54,9 @@ export function cleanHtml(value: string | null | undefined): string | null {
     .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, " ")
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\/(?:p|li|ul|ol|div|section|article|h[1-6]|tr)>/gi, "\n")
-  const text = decodeHtmlEntities(withBreaks.replace(/<[^>]+>/g, " "))
+  const text = decodeHtmlEntities(withBreaks.replace(/<[^<>]+>/g, " "))
     .replace(/[ \t\f\r]+/g, " ")
-    .replace(/ *\n */g, "\n")
+    .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
   return text || null
@@ -538,7 +402,7 @@ export function extractNextData(html: string): unknown[] {
     }
   }
 
-  const assignments = html.matchAll(/(?:window|self)\.__[A-Z0-9_]+\s*=\s*([\[{])/gi)
+  const assignments = html.matchAll(/(?:window|self)\.__[A-Z0-9_]+\s*=\s*([[{])/gi)
   for (const assignment of assignments) {
     const start = (assignment.index ?? 0) + assignment[0].lastIndexOf(assignment[1])
     const fragment = extractBalanced(html, start)
@@ -597,10 +461,6 @@ function findElementBounds(html: string, start: number, tag: string): ElementBou
     if (depth === 0) return { closeStart: match.index, end: match.index + match[0].length }
   }
   return null
-}
-
-function findElementEnd(html: string, start: number, tag: string): number | null {
-  return findElementBounds(html, start, tag)?.end ?? null
 }
 
 function markedElements(html: string, marker: RegExp): ElementBlock[] {
@@ -671,7 +531,7 @@ function domCard(block: ElementBlock, baseUrl: string): JobDetail | null {
   const company = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*(?:employer|company)[^"']*["']|class\s*=\s*["'][^"']*(?:employer|company)[^"']*["']/i)
   const location = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*location[^"']*["']|class\s*=\s*["'][^"']*(?:location|place)[^"']*["']/i)
   const date = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*(?:listing-age|date|age)[^"']*["']|class\s*=\s*["'][^"']*(?:listingAge|date|age)[^"']*/i)
-  const salary = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*salary[^"']*["']|class\s*=\s*["'][^"']*(?:salary|pay)[^"']*/i) ?? block.inner.match(/[$£€]\s?[\d,.]+\s*(?:K|k|M|m)?(?:\s*[-–]\s*[$£€]?\s?[\d,.]+\s*(?:K|k|M|m)?)?/i)?.[0] ?? null
+  const salary = firstMarkedText(block.inner, /(?:data-test|data-testid)\s*=\s*["'][^"']*salary[^"']*["']|class\s*=\s*["'][^"']*(?:salary|pay)/i) ?? block.inner.match(/[$£€]\s?[\d,.]+(?:\s?[km])?(?:\s*[-–]\s*[$£€]?\s?[\d,.]+(?:\s?[km])?)?/i)?.[0] ?? null
   const text = cleanHtml(block.inner) ?? ""
   return {
     id,

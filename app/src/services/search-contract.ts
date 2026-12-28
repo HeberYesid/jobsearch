@@ -1,4 +1,4 @@
-import { AppError, array, choice, object, text } from "../contracts";
+import { AppError, choice, object, text } from "../contracts";
 import { sources as sourceRegistry, type SourceId } from "../acquisition/registry";
 
 export type SearchRequest = {

@@ -90,6 +90,14 @@ function generic(source: SourceId, value: unknown): SourceJob[] {
   });
 }
 
+function applicationLink(text: string) {
+  const url = /\bapply(?: here| at)?\s*(?:[:-]\s*)?(https?:\/\/[^\s<>'"]+)/i.exec(text)?.[1];
+  if (!url) return undefined;
+  let end = url.length;
+  while (end > 0 && "),.;".includes(url[end - 1]!)) end--;
+  return url.slice(0, end);
+}
+
 function hackerNews(value: unknown): SourceJob[] {
   const rows = Array.isArray(value) ? value : object(value).comments;
   if (!Array.isArray(rows)) throw new AppError("MALFORMED_SOURCE_RECORD");
@@ -97,7 +105,7 @@ function hackerNews(value: unknown): SourceJob[] {
     const r = object(value), sourceId = String(r.id ?? r.comment_id ?? `comment-${index + 1}`);
     const rawText = typeof r.text === "string" ? guardPosting(r.text.replace(/&#x2F;/gi, "/").replace(/&#x27;/gi, "'")).cleanedText : typeof r.description === "string" ? stripMarkup(r.description) : "";
     if (!rawText) throw new AppError("MALFORMED_SOURCE_RECORD");
-    const external = rawText.match(/\bapply(?: here| at)?\s*[:\-]?\s*(https?:\/\/[^\s<>'"]+)/i)?.[1]?.replace(/[),.;]+$/, "");
+    const external = applicationLink(rawText);
     const commentUrl = `https://news.ycombinator.com/item?id=${encodeURIComponent(sourceId)}`;
     const firstLine = rawText.split(/\n/).map(s => s.trim()).find(Boolean) ?? "Who Is Hiring comment";
     const title = firstLine.length > 160 ? firstLine.slice(0, 157) + "..." : firstLine;

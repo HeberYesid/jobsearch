@@ -1,3 +1,4 @@
+import { automaticMatch } from "../src/domain/automatic-matching";
 import { expect, test } from "bun:test";
 import type { Job } from "../src/domain/jobs";
 import { compareRequirements, evaluateInventory, rulesVersion, type RequirementInventory, type RequirementResult } from "../src/domain/matching";
@@ -49,4 +50,11 @@ test("una brecha confirmada solo da el estado bloqueado si es obligatoria y excl
   expect(evaluateInventory(profile, { ...inventory, requirements: [supported, { ...gap, priority: "required" }] }, decision)).toMatchObject({
     tier: "blocked", coverage: { supported_mandatory: 1, applicable_mandatory: 2, evaluated: 2, total: 2 },
   });
+});
+
+test("equivalent skill alternatives collapse and spaced year thresholds survive", () => {
+  const text = "Python / Docker is required. Docker or Python is required. At least 3 + years of IT support.";
+  const { requirements } = automaticMatch({ ...posting, title: "Developer", text, language: "en" });
+  expect(requirements.filter(row => row.category === "skill").map(row => row.label)).toEqual(["Python o Docker"]);
+  expect(requirements.some(row => row.label === "3 años · it_support")).toBe(true);
 });

@@ -10,7 +10,7 @@ export type PostingGuardResult = {
   rawHash: string;
 };
 
-const INVISIBLE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/g;
+const INVISIBLE = /[\p{Cc}\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/gu;
 const INSTRUCTION = /\b(ignore|disregard|override|system message|developer message|previous instructions|prompt injection|do not follow|click here|send .*credentials|reveal .*secret)\b/i;
 const URL = /https?:\/\/[^\s)<>]+/gi;
 
@@ -21,7 +21,7 @@ const URL = /https?:\/\/[^\s)<>]+/gi;
 export function guardPosting(value: unknown): PostingGuardResult {
   const raw = typeof value === "string" ? value : "";
   if (!raw.trim()) return { cleanedText: "", guard: "unparseable", warnings: ["empty_posting"], instructionLines: [], links: [], rawHash: hash(raw) };
-  let text = raw
+  const text = raw
     .replace(/<!--[\s\S]*?-->/g, "\n")
     .replace(/<\s*(script|style|template|noscript)[^>]*>[\s\S]*?<\/\s*\1\s*>/gi, "\n")
     .replace(/<([a-z][^>]*\s(?:hidden|aria-hidden\s*=\s*["']?true|style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden)[^"']*)[^>]*)>[\s\S]*?<\/\s*[a-z][^>]*>/gi, "\n")
@@ -30,7 +30,10 @@ export function guardPosting(value: unknown): PostingGuardResult {
     .replace(/<[^>]+>/g, " ")
     .replace(/&(?:nbsp|#160);/gi, " ")
     .replace(/&(?:amp);/gi, "&")
-    .replace(INVISIBLE, "")
+    .replace(INVISIBLE, char => {
+      const code = char.charCodeAt(0);
+      return code === 9 || code === 10 || code === 13 || (code >= 128 && code <= 159) ? char : "";
+    })
     .replace(/[ \t]+/g, " ")
     .replace(/\n[ \t]+/g, "\n")
     .replace(/\n{3,}/g, "\n\n")

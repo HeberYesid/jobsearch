@@ -8,11 +8,11 @@ test("published contacts cite their observation, prefer a required form, and sta
   const dir = mkdtempSync(join(tmpdir(), "jobsearch-hiring-"));
   let outbound = 0;
   const app = startServer({ dataDir: dir, port: 0, sourceTransport: async () => { outbound++; throw new Error("Unexpected outbound request"); } });
-  const get = async (path: string) => fetch(new URL(`api/${path}`, app.url)).then(r => r.json()) as Promise<any>;
-  const post = async (path: string, input: unknown) => {
+  const get = async <T = unknown>(path: string) => fetch(new URL(`api/${path}`, app.url)).then(r => r.json()) as Promise<T>;
+  const post = async <T = { id: string; url: string; observation_id: string }>(path: string, input: unknown) => {
     const response = await fetch(new URL(`api/${path}`, app.url), { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(input) });
     expect(response.status).toBe(201);
-    return response.json() as Promise<any>;
+    return response.json() as Promise<T>;
   };
   try {
     const capture = (slug: string, text: string) => post("jobs", { title: "Backend Engineer", url: `https://example.org/${slug}`, language: "es", text });
@@ -27,14 +27,14 @@ test("published contacts cite their observation, prefer a required form, and sta
     expect(await lookup(required.id)).toMatchObject({ status: "form_required", official_url: required.url });
     const requested = await capture("requested-form", "Please apply using the form below. Hiring questions: recruiting@example.org.");
     expect(await lookup(requested.id)).toMatchObject({ status: "form_required", contact: null });
-    const preview = await post("source-imports/preview", { source_id: "alert", format: "eml", original_url: "https://example.org/alert", content: "From: Apply jobs <alerts@example.org>\r\nSubject: Backend role\r\n\r\nRead the open position on the official board." });
-    const imported = await post("source-imports/commit", { preview_id: preview.id, input_hash: preview.input_hash, accepted: true });
+    const preview = await post<{ id: string; input_hash: string }>("source-imports/preview", { source_id: "alert", format: "eml", original_url: "https://example.org/alert", content: "From: Apply jobs <alerts@example.org>\r\nSubject: Backend role\r\n\r\nRead the open position on the official board." });
+    const imported = await post<{ vacancy_id: string }>("source-imports/commit", { preview_id: preview.id, input_hash: preview.input_hash, accepted: true });
     expect(await lookup(imported.vacancy_id)).toMatchObject({ status: "not_found", contact: null });
-    const htmlPreview = await post("source-imports/preview", { source_id: "clipboard", format: "html", original_url: "https://example.org/plain", content: `<h2>Backend</h2><p>Postula por correo a <a href="mailto:equipo&#64;example.org">nuestro equipo</a>.</p>` });
-    const html = await post("source-imports/commit", { preview_id: htmlPreview.id, input_hash: htmlPreview.input_hash, accepted: true });
+    const htmlPreview = await post<{ id: string; input_hash: string }>("source-imports/preview", { source_id: "clipboard", format: "html", original_url: "https://example.org/plain", content: `<h2>Backend</h2><p>Postula por correo a <a href="mailto:equipo&#64;example.org">nuestro equipo</a>.</p>` });
+    const html = await post<{ vacancy_id: string }>("source-imports/commit", { preview_id: htmlPreview.id, input_hash: htmlPreview.input_hash, accepted: true });
     expect(await lookup(html.vacancy_id)).toMatchObject({ status: "published", contact: { address: "equipo@example.org" } });
-    expect((await get("applications")).total).toBe(0);
-    expect((await get("report")).jobs.find((job: any) => job.id === vacancy.id)).not.toHaveProperty("hiring_contact");
+    expect((await get<{ total: number }>("applications")).total).toBe(0);
+    expect((await get<{ jobs: { id: string }[] }>("report")).jobs.find(job => job.id === vacancy.id)).not.toHaveProperty("hiring_contact");
     expect(outbound).toBe(0);
   } finally { await app.close(); rmSync(dir, { recursive: true, force: true }); }
 });

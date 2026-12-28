@@ -1,0 +1,67 @@
+import { expect, spyOn, test } from "bun:test";
+import { main } from "../src/cli";
+
+test("CLI sends structured commands to loopback and renders server results", async () => {
+  const requests: Array<{ path: string; key: string | null; body: unknown }> = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const url = new URL(request.url);
+      const path = url.pathname + url.search;
+      requests.push({
+        path,
+        key: request.headers.get("idempotency-key"),
+        body: request.method === "POST" ? await request.json() : null,
+      });
+      if (path === "/api/sources") return Response.json(["indeed", "linkedin"]);
+      if (path === "/api/health") return Response.json({ error: { code: "BUSY", message: "Busy" } }, { status: 503 });
+      if (path === "/api/jobs") return Response.json({ items: [{ id: "a", title: "Engineer" }, { id: "b" }] });
+      return Response.json([]);
+    },
+  });
+  const port = process.env.JOBSEARCH_PORT;
+  process.env.JOBSEARCH_PORT = String(server.port);
+  const output = spyOn(console, "log").mockImplementation(() => {});
+  try {
+    await main(["jobs", "--format=table"]);
+    expect(output).toHaveBeenLastCalledWith("id\ttitle\na\tEngineer\nb\t");
+    await main(["sources", "--format", "plain"]);
+    expect(output).toHaveBeenLastCalledWith("indeed\nlinkedin");
+    await main(["applications", "--format=table"]);
+    expect(output).toHaveBeenLastCalledWith("(sin resultados)");
+    await main(["report"]);
+    expect(requests.at(-1)?.path).toBe("/api/report?format=json");
+    await main(["search", "--source=linkedin", "--location", "Remote", "--query=Java,Go", "Python",
+      "--jobage-minutes=60", "--include-details=false", "--opt-in", "--page=2", "--limit=3", "--remote=remote"]);
+    expect(requests.at(-1)).toMatchObject({ path: "/api/search-runs", body: {
+      sources: ["linkedin"], location: "Remote", keywords: ["Java", "Go", "Python"], jobage_minutes: 60,
+      include_details: false, opt_in: true, page: 2, limit: 3, remote: "remote",
+    } });
+    await main(["search", "--preset", "saved", "--opt-in=false"]);
+    expect(requests.at(-1)?.body).toEqual({ preset_id: "saved", opt_in: false });
+    await main(["rank", "--all", "--top=2", "--limit=3", "--focus=backend"]);
+    expect(requests.at(-1)).toMatchObject({ path: "/api/rank", body: { all: true, top: 2, limit: 3, focus: "backend" } });
+    await main(["detail", "abc123", "--source=indeed", "--opt-in"]);
+    expect(requests.at(-1)).toMatchObject({ path: "/api/source-details", body: { source: "indeed", id_or_url: "abc123", opt_in: true } });
+    const keys = requests.slice(4).map(request => request.key);
+    expect(keys.every(Boolean)).toBe(true);
+    expect(new Set(keys).size).toBe(4);
+    await expect(main([])).rejects.toMatchObject({ status: 503, code: "BUSY", message: "Busy" });
+  } finally {
+    output.mockRestore();
+    if (port === undefined) delete process.env.JOBSEARCH_PORT;
+    else process.env.JOBSEARCH_PORT = port;
+    server.stop(true);
+  }
+});
+
+test("CLI rejects ambiguous or malformed options before contacting the service", async () => {
+  for (const args of [
+    ["detail", "--source=indeed", "first", "second"], ["rank", "--limit=-1"], ["rank", "--all=maybe"],
+    ["jobs", "--format=xml"], ["report", "--format=table"], ["search", "--source=indeed", "Go"],
+    ["search", "--limit=x"],
+  ]) {
+    await expect(main(args)).rejects.toMatchObject({ code: "BAD_ARG" });
+  }
+});

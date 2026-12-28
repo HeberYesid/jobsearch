@@ -88,13 +88,15 @@ function searchBody(parsed: Parsed): SearchRequest | Pick<SearchRequest, "preset
   }
 }
 
-function render(value: any, format: OutputFormat): string {
+function render(value: unknown, format: OutputFormat): string {
   if (format === "json") return JSON.stringify(value);
   if (format === "plain") return Array.isArray(value) ? value.map(item => typeof item === "string" ? item : JSON.stringify(item)).join("\n") : typeof value === "string" ? value : JSON.stringify(value, null, 2);
-  const rows: any[] = Array.isArray(value) ? value : Array.isArray(value?.items) ? value.items : [value];
+  const items = value && typeof value === "object" && "items" in value ? value.items : undefined;
+  const rows: unknown[] = Array.isArray(value) ? value : Array.isArray(items) ? items : [value];
+  const cell = (row: unknown, column: string) => row && typeof row === "object" ? (row as Record<string, unknown>)[column] : undefined;
   if (!rows.length) return "(sin resultados)";
-  const columns = ["source", "id", "title", "company", "location", "url", "status", "count"].filter(column => rows.some(row => row && typeof row === "object" && row[column] !== undefined));
-  return columns.length ? [columns.join("\t"), ...rows.map(row => columns.map(column => String(row?.[column] ?? "")).join("\t"))].join("\n") : JSON.stringify(value, null, 2);
+  const columns = ["source", "id", "title", "company", "location", "url", "status", "count"].filter(column => rows.some(row => cell(row, column) !== undefined));
+  return columns.length ? [columns.join("\t"), ...rows.map(row => columns.map(column => String(cell(row, column) ?? "")).join("\t"))].join("\n") : JSON.stringify(value, null, 2);
 }
 
 async function callServer(path: string, init: RequestInit = {}) {

@@ -1,3 +1,6 @@
+import { cleanHtml, fetchPortal, decodeHtmlEntities } from "../../../../../tools/portal-runtime.js"
+export { cleanHtml }
+
 export const SEARCH_URL = "https://www.google.com/search"
 
 const ATS_HOSTS: Record<string, string> = {
@@ -30,76 +33,8 @@ export function writeError(error: string, code: string): void {
   process.stderr.write(JSON.stringify({ error, code }) + "\n")
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-export async function htmlFetch(url: string): Promise<string> {
-  let parsedUrl: URL
-  try {
-    parsedUrl = new URL(url)
-  } catch {
-    throw new Error(`invalid request URL "${url}"`)
-  }
-  if (parsedUrl.protocol !== "https:" || parsedUrl.username || parsedUrl.password) {
-    throw new Error("Google ATS requests must use HTTPS without embedded credentials")
-  }
-  let delay = 500
-  for (let attempt = 0; attempt <= 6; attempt++) {
-    let response: Response
-    try {
-      response = await fetch(url, {
-        headers: {
-          "User-Agent": "jobsearch-google-ats/1.0 (personal use)",
-          Accept: "text/html,application/xhtml+xml",
-          "Accept-Language": "en-US,en;q=0.9",
-        },
-        redirect: "follow",
-      })
-    } catch (error) {
-      throw new Error(`could not reach Google or the ATS page at ${url}: ${error instanceof Error ? error.message : String(error)}`)
-    }
-
-    if (response.status === 429 || response.status >= 500) {
-      if (attempt === 6) throw new Error(`request failed: ${response.status} ${response.statusText}`)
-      await sleep(delay + Math.floor(Math.random() * 250))
-      delay = Math.min(delay * 2, 8000)
-      continue
-    }
-    if (!response.ok) throw new Error(`request failed: ${response.status} ${response.statusText}`)
-    return response.text()
-  }
-  throw new Error("request failed after retries")
-}
-
-function numericEntity(codePoint: number): string {
-  return codePoint >= 0 && codePoint <= 0x10ffff ? String.fromCodePoint(codePoint) : ""
-}
-
-function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/&apos;/gi, "'")
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&#(\d+);/g, (_, value) => numericEntity(parseInt(value, 10)))
-    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, value) => numericEntity(parseInt(value, 16)))
-}
-
-export function cleanHtml(html: string | null | undefined): string | null {
-  if (!html) return null
-  const withBreaks = html
-    .replace(/<\s*br\s*\/?\s*>/gi, "\n")
-    .replace(/<\/(p|li|ul|ol|div|h\d|article|section)>/gi, "\n")
-  const text = decodeHtmlEntities(withBreaks.replace(/<[^>]+>/g, " "))
-    .replace(/[ \t]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-  return text || null
+export function htmlFetch(url: string): Promise<string> {
+  return fetchPortal(url, "Google or the ATS page", "jobsearch-google-ats/1.0 (personal use)")
 }
 
 export function normalizeAtsUrl(value: string): string | null {
@@ -133,7 +68,7 @@ function textFromCard(card: string, pattern: RegExp): string | null {
 }
 
 function companyFromTitle(title: string): string | null {
-  const parts = title.split(/\s+[|–—-]\s+/)
+  const parts = title.replace(/\s+/g, " ").split(/ [|–—-] /)
   return parts.length > 1 ? parts[parts.length - 1].trim() || null : null
 }
 

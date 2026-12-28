@@ -1,3 +1,4 @@
+import { decodeFeedEntities as decodeHtmlEntities } from "../../../../../tools/portal-runtime.js"
 export const SEARCH_URL =
   "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 export const DETAIL_URL =
@@ -44,7 +45,7 @@ export async function htmlFetch(url: string, options: FetchOptions = {}): Promis
         signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(options.timeoutMs ?? 15_000)]) : AbortSignal.timeout(options.timeoutMs ?? 15_000),
       })
     } catch (error) {
-      throw new Error(`LinkedIn request failed: ${error instanceof Error ? error.message : String(error)}`)
+      throw new Error(`LinkedIn request failed: ${error instanceof Error ? error.message : String(error)}`, { cause: error })
     }
     if (response.status >= 300 && response.status < 400) {
       throw new Error("LinkedIn redirects are not followed")
@@ -93,23 +94,6 @@ export interface JobDetail extends JobCard {
   applyUrl: string | null
 }
 
-function numericEntity(cp: number): string {
-  return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ""
-}
-
-function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, dec) => numericEntity(parseInt(dec, 10)))
-    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hex) => numericEntity(parseInt(hex, 16)))
-    .replace(/&nbsp;/g, " ")
-}
-
 function stripTags(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, " ")
@@ -117,11 +101,14 @@ function stripTags(html: string): string {
     .replace(/<([a-z][\w:-]*)\b[^>]*\s(?:hidden(?=\s|=|>)|style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden)[^"']*["']|aria-hidden\s*=\s*["']true["'])[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\s*\/(?:p|li|ul|ol|div|section|article|h[1-6])\s*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<[^<>]+>/g, " ")
     .replace(/\r\n?/g, "\n")
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\u200b\u200c\u200d\u2060\u2066-\u2069\ufeff]/g, "")
+    .replace(/[\p{Cc}\u200b-\u200d\u2060\u2066-\u2069\ufeff]/gu, char => {
+      const code = char.charCodeAt(0)
+      return code === 9 || code === 10 || (code >= 128 && code <= 159) ? char : ""
+    })
     .replace(/[ \t\f\r]+/g, " ")
-    .replace(/ *\n */g, "\n")
+    .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
 }

@@ -1,3 +1,5 @@
+import { cleanFeedHtml as cleanHtml } from "../../../../../tools/portal-runtime.js"
+export { cleanHtml }
 export const API_BASE_URL = "https://remotive.com/api/remote-jobs"
 
 export function writeError(error: string, code: string): void {
@@ -19,7 +21,7 @@ export async function apiFetch<T>(url: string): Promise<T> {
       })
     } catch (e) {
       throw new Error(
-        `could not reach the Remotive API (${e instanceof Error ? e.message : String(e)})`,
+        `could not reach the Remotive API (${e instanceof Error ? e.message : String(e)})`, { cause: e },
       )
     }
 
@@ -96,34 +98,4 @@ export function toDetail(j: RemotiveJob): JobDetailResult {
     ...toResult(j),
     description: cleanHtml(j.description),
   }
-}
-
-function numericEntity(cp: number): string {
-  return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ""
-}
-
-function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, dec) => numericEntity(parseInt(dec, 10)))
-    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hex) => numericEntity(parseInt(hex, 16)))
-    .replace(/&nbsp;/g, " ")
-}
-
-export function cleanHtml(html: string | null | undefined): string | null {
-  if (!html) return null
-  const withBreaks = html
-    .replace(/<\s*br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|li|ul|ol|div|h\d)>/gi, "\n")
-  const text = decodeHtmlEntities(withBreaks.replace(/<[^>]+>/g, " "))
-    .replace(/[ \t]+/g, " ")
-    .replace(/ *\n */g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim()
-  return text || null
 }

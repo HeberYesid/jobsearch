@@ -1,5 +1,4 @@
 import {
-  SEARCH_URL,
   htmlFetch,
   parseJobCards,
   buildSearchUrl,
