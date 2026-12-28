@@ -14,7 +14,7 @@ export type TodayItem = {
 
 const usa = "(?:u\\.?s\\.?(?:a\\.?)?|ee\\.?\\s*uu\\.?|united states|estados unidos)";
 const usLocation = new RegExp("^(?:(?:remote|remot[oa])[\\s,(/-]+)?(?:(?:solo|only)\\s+(?:(?:en|in|from)\\s+)?)?" + usa + "(?:[\\s,)/-]+(?:only|remote|remot[oa]))?\\)?$", "i");
-const usHiring = new RegExp("\\b(?:must (?:reside|live|be based) in (?:the )?" + usa + "|(?:residents of|hiring in|remote[\\s(-]+|remoto desde)\\s*(?:the )?" + usa + "[\\s-]+only)(?=\\s*[.!;\\n)]|\\s*$)", "im");
+const usHiring = new RegExp("\\b(?:must (?:reside|live|be based) in (?:the )?" + usa + "|(?:(?:residents of|hiring in|remoto desde)\\s*|remote[\\s(-]+)(?:the )?" + usa + "[\\s-]+only)(?=\\s*[.!;\\n)]|\\s*$)", "im");
 const normalized = (value: string) => foldMarketText(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
 function hiringLocation(job: Job, description: string, residence: string, evaluation?: Evaluation) {
@@ -27,7 +27,7 @@ function hiringLocation(job: Job, description: string, residence: string, evalua
   if (evaluation?.results.some(r => r.category === "location" && r.outcome === "supported")) return "confirmed";
   if (colombia && job.colombia_eligibility === "compatible") return "confirmed";
   if (colombia && job.colombia_eligibility === "unknown") return "unknown";
-  const region = normalized(place).replace(/^(?:remote|remot[oa])\s+|\s+(?:remote|remot[oa])$/g, "");
+  const region = normalized(place).replace(/^remot[eoa] | remot[eoa]$/g, "");
   if (residence && (region === residence || region === "worldwide" || colombia && ["latam", "latin america", "colombia"].includes(region))) return "confirmed";
   return "unknown";
 }
@@ -61,7 +61,7 @@ export function todayInbox(w: Workspace, asOf = Date.now()): TodayItem[] {
     if (job.canonical_id || handled.has(job.id) || job.verification === "closed_observed" || job.verification === "unavailable") continue;
     const disposition = dispositions.get(job.id) ?? "undecided";
     if (disposition === "dismissed") continue;
-    const deadline = job.expires_at ? Date.parse(job.expires_at) : NaN;
+    const deadline = job.expires_at ? Date.parse(job.expires_at) : Number.NaN;
     if (deadline <= asOf) continue;
     const saved = latest.get(job.id);
     const checked = saved && w.evaluation(saved.id);

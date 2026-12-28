@@ -27,7 +27,7 @@ export function guardPosting(value: unknown): PostingGuardResult {
     .replace(/<([a-z][^>]*\s(?:hidden|aria-hidden\s*=\s*["']?true|style\s*=\s*["'][^"']*(?:display\s*:\s*none|visibility\s*:\s*hidden)[^"']*)[^>]*)>[\s\S]*?<\/\s*[a-z][^>]*>/gi, "\n")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/p\s*>|<\/div\s*>|<\/li\s*>|<\/h[1-6]\s*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+    .replace(/<[^<>]+>/g, " ")
     .replace(/&(?:nbsp|#160);/gi, " ")
     .replace(/&(?:amp);/gi, "&")
     .replace(INVISIBLE, char => {

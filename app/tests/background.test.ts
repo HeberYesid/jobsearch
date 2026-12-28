@@ -2,11 +2,19 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { runBackground } from "../src/background";
+import { backgroundDirectory, runBackground } from "../src/background";
 import { Store } from "../src/storage/database";
 import { Schedules } from "../src/services/schedules";
 import { Workspace } from "../src/services/workspace";
 import { SearchCoordinator } from "../src/services/search";
+
+test("la CLI no puede cambiar el directorio configurado por el operador", () => {
+  const dir = join(tmpdir(), "jobsearch");
+  expect(backgroundDirectory(undefined, dir)).toBe(dir);
+  expect(backgroundDirectory(dir, dir)).toBe(dir);
+  expect(() => backgroundDirectory("../otro", dir)).toThrow("JOBSEARCH_DATA_DIR");
+  expect(() => backgroundDirectory(join(tmpdir(), "otro"), dir)).toThrow("JOBSEARCH_DATA_DIR");
+});
 
 test("el proceso sin interfaz recupera un solo intervalo, comparte el bloqueo y respeta las búsquedas pausadas", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jobsearch-background-"));

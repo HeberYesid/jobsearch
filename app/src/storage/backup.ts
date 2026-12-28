@@ -38,7 +38,7 @@ export function verifyBackup(backupRoot: string, backupId: string) {
   if (!existsSync(join(backup, "manifest.json"))) throw new AppError("BACKUP_NOT_FOUND");
   const manifest = JSON.parse(readFileSync(join(backup, "manifest.json"), "utf8")) as Manifest;
   const actual = inventory(data);
-  if (hash(Object.entries(actual).sort()) !== hash(Object.entries(manifest.hashes).sort())) throw new AppError("BACKUP_HASH_MISMATCH");
+  if (hash(Object.entries(actual).sort(([a], [b]) => a.localeCompare(b))) !== hash(Object.entries(manifest.hashes).sort(([a], [b]) => a.localeCompare(b)))) throw new AppError("BACKUP_HASH_MISMATCH");
   const restored = join(backupRoot, `verification-${id()}`);
   cpSync(data, restored, { recursive: true });
   let store: Store | undefined;
@@ -47,7 +47,7 @@ export function verifyBackup(backupRoot: string, backupId: string) {
     const w = new Workspace(store), counts = store.counts();
     const profiles = store.list<Profile>("profile").map(p => w.profile(p.id));
     const retainedValid = profiles.every(p => p.evidence.every(e => e.availability === "retained" || !e.retain_approved));
-    if (hash(Object.entries(counts).sort()) !== hash(Object.entries(manifest.counts).sort())) throw new AppError("BACKUP_COUNT_MISMATCH");
+    if (hash(Object.entries(counts).sort(([a], [b]) => a.localeCompare(b))) !== hash(Object.entries(manifest.counts).sort(([a], [b]) => a.localeCompare(b)))) throw new AppError("BACKUP_COUNT_MISMATCH");
     const artifactIssues: { id: string; code: string }[] = [];
     const verifyFile = (id: string, path: string, expected: string, binary: boolean) => {
       const file = resolve(restored, path), rel = relative(restored, file);

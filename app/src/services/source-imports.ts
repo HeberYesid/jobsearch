@@ -46,15 +46,20 @@ function findField(body: string, names: string[]): string | null {
   return match ? clean(match[1]!) : null;
 }
 function stripHtml(html: string): string {
-  return clean(html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&"));
+  return clean(html.replace(/<script[\s\S]*?<\/script>/gi, " ").replace(/<style[\s\S]*?<\/style>/gi, " ").replace(/<[^<>]+>/g, " ").replace(/&nbsp;/gi, " ").replace(/&amp;/gi, "&"));
+}
+function trimUrl(value: string): string {
+  let end = value.length;
+  while (end && "),.;".includes(value.charAt(end - 1))) end--;
+  return value.slice(0, end);
 }
 function urls(body: string): string[] {
-  return [...body.matchAll(/https?:\/\/[^\s<>"']+/gi)].map(m => m[0]!.replace(/[),.;]+$/, ""));
+  return [...body.matchAll(/https?:\/\/[^\s<>"']+/gi)].map(m => trimUrl(m[0]!));
 }
 function atsLinks(body: string): { provider: string; url: string }[] {
   const result: { provider: string; url: string }[] = [];
   for (const [provider, pattern] of ATS_PATTERNS) for (const match of body.matchAll(pattern)) {
-    try { const url = safeUrl(match[0]!.replace(/[),.;]+$/, ""))!; if (!result.some(x => x.url === url)) result.push({ provider, url }); } catch { /* ignore malformed links */ }
+    try { const url = safeUrl(trimUrl(match[0]!))!; if (!result.some(x => x.url === url)) result.push({ provider, url }); } catch { /* ignore malformed links */ }
   }
   return result;
 }
@@ -77,7 +82,7 @@ function detect(format: SourceImportFormat, content: string, originalUrl: string
   else if (format === "json") ({ body, fields, links } = parseJson(content));
   else if (format === "url") { body = originalUrl ?? content; links = urls(body); }
   else links = urls(content);
-  const heading = format === "html" ? clean((content.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] ?? "").replace(/<[^>]+>/g, " ")) : null;
+  const heading = format === "html" ? clean((content.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] ?? "").replace(/<[^<>]+>/g, " ")) : null;
   const subject = format === "eml" ? findField(body, ["subject"]) : null;
   const urlTitle = format === "url" ? (() => { try { const path = new URL(body).pathname.split("/").filter(Boolean).at(-1) ?? "imported job"; return clean(decodeURIComponent(path).replace(/[-_]+/g, " ")); } catch { return "Imported job"; } })() : null;
   const title = typeof fields.title === "string" ? clean(fields.title) : findField(body, ["title", "job title", "cargo", "puesto"]) ?? heading ?? subject ?? urlTitle ?? (format === "text" ? clean(content.split(/\r?\n/).find(Boolean) ?? "") : "");

@@ -8,5 +8,5 @@ export function boardSalary(value: unknown, description: string): string | null 
     if (bounds.length) return [row.salary_currency ?? row.currency, [...new Set(bounds)].join("–"),
       row.interval].filter(v => typeof v === "string" && v.trim()).join(" ").slice(0, 280);
   }
-  return description.match(/(?:^|\n)\s*(?:salary range|salary|salario|rango salarial)\s*:\s*([^\n]{1,250})/iu)?.[1]?.trim() || null;
+  return description.match(/^[ \t]*(?:salary range|salary|salario|rango salarial)[ \t]*:[ \t]*(\S[^\n]{0,249})/imu)?.[1]?.trim() || null;
 }

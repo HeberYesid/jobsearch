@@ -77,9 +77,9 @@ function matches(job: MarketJob, search: MarketSearch, keywords: string[], feed:
 
   const description = normalized(job.text), location = normalized(job.location ?? "");
   const mode = normalized(job.work_mode ?? ""), locationAndTitle = `${location} ${title}`;
-  const modeLine = job.text.match(/(?:^|\n)\s*(?:work mode|modalidad|work arrangement)\s*:\s*([^\r\n]+)/i)?.[1] ?? "";
+  const modeLine = job.text.match(/^[ \t]*(?:work mode|modalidad|work arrangement)\s*:([^\r\n]+)/im)?.[1]?.trim() ?? "";
   const explicitMode = mode || normalized(modeLine) || locationAndTitle;
-  const locationLine = normalized(job.text.match(/(?:^|\n)\s*(?:location|ubicaci[oó]n|where|lugar de trabajo|pa[ií]s)\s*:\s*([^\r\n]+)/i)?.[1] ?? "");
+  const locationLine = normalized(job.text.match(/^[ \t]*(?:location|ubicaci[oó]n|where|lugar de trabajo|pa[ií]s)\s*:([^\r\n]+)/im)?.[1] ?? "");
   const eligibleText = description.match(/\b(?:based in|located in|location|ubicacion|desde|candidatos de|candidatos en|residentes en|remote(?: (?:from|in))?|remot[oa](?: (?:desde|en))?) (?:colombia|cucuta|latam|latinoamerica|latin america|worldwide)\b/)?.[0] ?? "";
   const place = location || locationLine || `${title} ${eligibleText}`;
   const restrictions = normalized((job.location_restrictions ?? []).join(" "));
@@ -109,6 +109,12 @@ function threeMonthsBefore(time: number): string {
   const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   date.setUTCDate(Math.min(originalDay, lastDay));
   return date.toISOString();
+}
+
+// Preserve the UTF-16 ordering used by existing criteria hashes across locales.
+function compareKeys(a: string, b: string) {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
 }
 
 export class MarketCollection {
@@ -213,8 +219,8 @@ export class MarketCollection {
     return { search, previous };
   }
   private criteriaHash(search: MarketSearch) {
-    return hash({ keywords: [...new Set(search.keywords.map(normalized))].sort(), seniorities: [...search.seniorities].sort(), sources: [...search.sources].sort(),
-      locations: [...new Set(search.locations.map(location => `${location.mode}:${normalized(location.region)}:${location.allow_broader}`))].sort() });
+    return hash({ keywords: [...new Set(search.keywords.map(normalized))].sort(compareKeys), seniorities: [...search.seniorities].sort(compareKeys), sources: [...search.sources].sort(compareKeys),
+      locations: [...new Set(search.locations.map(location => `${location.mode}:${normalized(location.region)}:${location.allow_broader}`))].sort(compareKeys) });
   }
 
   private recordChange(searchId: string | null, description: string, before: unknown, after: unknown, at: string) {

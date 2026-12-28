@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve, isAbsolute, parse } from "node:path";
 import { defaultDataDir } from "./config";
 import { Store } from "./storage/database";
 import { Workspace } from "./services/workspace";
@@ -38,7 +38,16 @@ export async function runBackground(directory: string, options: { clock?: () => 
   } finally { store.close(); }
 }
 
+export function backgroundDirectory(argument?: string, configured = process.env.JOBSEARCH_DATA_DIR) {
+  const directory = resolve(configured ?? defaultDataDir);
+  if (directory === parse(directory).root || (argument !== undefined &&
+      (!isAbsolute(argument) || resolve(argument) !== directory))) {
+    throw new Error("El directorio debe coincidir con JOBSEARCH_DATA_DIR o con el predeterminado.");
+  }
+  return directory;
+}
+
 if (import.meta.main) {
-  try { console.log(await runBackground(process.argv[2] ?? process.env.JOBSEARCH_DATA_DIR ?? defaultDataDir)); }
+  try { console.log(await runBackground(backgroundDirectory(process.argv[2]))); }
   catch (error) { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; }
 }
