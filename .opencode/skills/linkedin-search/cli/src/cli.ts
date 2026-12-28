@@ -3,7 +3,7 @@ import { runSearch, type SearchOpts } from "./commands/search.js"
 import { runDetail } from "./commands/detail.js"
 import { workTypeFlag } from "./helpers.js"
 
-import { detailOptions, parseFlags, parseIntFlag } from "../../../../../tools/portal-runtime.js"
+import { runPortal, parseFlags, parseIntFlag } from "../../../../../tools/portal-runtime.js"
 
 const HELP = `linkedin-cli — search jobs on LinkedIn (any country/region, plus remote)
 
@@ -33,14 +33,7 @@ Personal use only — uses LinkedIn's public pages; keep volume low (LinkedIn To
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
   const flags = parseFlags(argv, undefined, true)
-  const cmd = (flags._ as string[])[0]
-
-  if (!cmd || flags.help || flags.h) {
-    process.stdout.write(HELP)
-    return cmd ? 0 : 1
-  }
-
-  if (cmd === "search") {
+  return runPortal(flags, HELP, "detail requires an <id|url>", runDetail, (format) => {
     const location = typeof flags.location === "string" ? flags.location : undefined
     if (!location) {
       process.stderr.write(
@@ -51,8 +44,6 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       )
       return 1
     }
-    const fmt = (flags.format as string) || "json"
-
     if (flags.jobage !== undefined && flags["jobage-minutes"] !== undefined) {
       process.stderr.write(JSON.stringify({ error: "--jobage and --jobage-minutes are mutually exclusive", code: "BAD_ARG" }) + "\n")
       return 1
@@ -91,18 +82,10 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       remote: typeof flags.remote === "string" ? flags.remote : undefined,
       page: flags.page ? Math.max(1, Number.parseInt(flags.page as string, 10)) : 1,
       limit: flags.limit ? Number.parseInt(flags.limit as string, 10) : undefined,
-      format: (["json", "table", "plain"].includes(fmt) ? fmt : "json") as SearchOpts["format"],
+      format,
     }
     return runSearch(opts)
-  }
-
-  if (cmd === "detail") {
-    const opts = detailOptions(flags, "detail requires an <id|url>")
-    return opts ? runDetail(opts) : 1
-  }
-
-  process.stderr.write(JSON.stringify({ error: `Unknown command "${cmd}"`, code: "BAD_CMD" }) + "\n")
-  return 1
+  })
 }
 
 if (import.meta.main) process.exit(await main())

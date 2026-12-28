@@ -1,3 +1,4 @@
+import { decodeFeedEntities as decodeHtmlEntities } from "../../../../../tools/portal-runtime.js"
 export const SEARCH_URL =
   "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
 export const DETAIL_URL =
@@ -91,23 +92,6 @@ export interface JobDetail extends JobCard {
   jobFunction: string | null
   industries: string | null
   applyUrl: string | null
-}
-
-function numericEntity(cp: number): string {
-  return cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : ""
-}
-
-function decodeHtmlEntities(text: string): string {
-  return text
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, dec) => numericEntity(Number.parseInt(dec, 10)))
-    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hex) => numericEntity(Number.parseInt(hex, 16)))
-    .replace(/&nbsp;/g, " ")
 }
 
 function stripTags(html: string): string {

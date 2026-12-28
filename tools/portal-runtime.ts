@@ -148,7 +148,11 @@ export function cleanHtml(html: string | null | undefined): string | null {
   const withBreaks = html
     .replace(/<\s*br\s*(?:\/\s*)?>/gi, "\n")
     .replace(/<\/(p|li|ul|ol|div|h\d|article|section)>/gi, "\n")
-  const text = decodeHtmlEntities(withBreaks.replace(/<[^<>]+>/g, " "))
+  return normalizeDescription(withBreaks, decodeHtmlEntities)
+}
+
+function normalizeDescription(withBreaks: string, decode: (text: string) => string): string | null {
+  const text = decode(withBreaks.replace(/<[^<>]+>/g, " "))
     .replace(/[ \t]+/g, " ")
     .replace(/ ?\n ?/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -170,4 +174,58 @@ export function detailOptions(flags: Flags, error: string) {
   }
   const format: "plain" | "json" = flags.format === "plain" ? "plain" : "json"
   return { id, format }
+}
+
+// Feed descriptions use case-sensitive entities and a narrower set of block tags.
+export function decodeFeedEntities(text: string): string {
+  return text
+    .replaceAll("&amp;", "&")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'")
+    .replaceAll("&apos;", "'")
+    .replace(/&#(\d+);/g, (_, dec) => numericEntity(Number.parseInt(dec, 10)))
+    .replace(/&#[xX]([0-9a-fA-F]+);/g, (_, hex) => numericEntity(Number.parseInt(hex, 16)))
+    .replaceAll("&nbsp;", " ")
+}
+
+export function cleanFeedHtml(html: string | null | undefined): string | null {
+  if (!html) return null
+  const withBreaks = html
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|li|ul|ol|div|h\d)>/gi, "\n")
+  return normalizeDescription(withBreaks, decodeFeedEntities)
+}
+
+export async function runPortal(
+  flags: Flags,
+  help: string,
+  missingId: string,
+  detail: (options: { id: string; format: "plain" | "json" }) => Promise<number>,
+  search: (format: "plain" | "json" | "table") => Promise<number> | number,
+): Promise<number> {
+  const command = flags._[0]
+  if (!command || flags.help || flags.h) {
+    process.stdout.write(help)
+    return command ? 0 : 1
+  }
+  if (command === "detail") {
+    const options = detailOptions(flags, missingId)
+    return options ? detail(options) : 1
+  }
+  if (command === "search") {
+    const format = flags.format
+    return search(format === "plain" || format === "table" ? format : "json")
+  }
+  process.stderr.write(JSON.stringify({ error: 'Unknown command "' + command + '"', code: "BAD_CMD" }) + "\n")
+  return 1
+}
+
+export function searchLimits(flags: Flags) {
+  const jobage = flags.jobage === undefined ? undefined : parseIntFlag("jobage", flags.jobage)
+  if (jobage === null) return null
+  const limit = flags.limit === undefined ? undefined : parseIntFlag("limit", flags.limit)
+  if (limit === null) return null
+  return { jobage, limit }
 }

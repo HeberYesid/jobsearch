@@ -2,7 +2,7 @@
 import { runSearch, type SearchOpts } from "./commands/search.js"
 import { runDetail } from "./commands/detail.js"
 
-import { detailOptions, parseFlags, parseIntFlag } from "../../../../../tools/portal-runtime.js"
+import { runPortal, parseFlags, searchLimits } from "../../../../../tools/portal-runtime.js"
 
 const HELP = `getonboard-cli — search tech jobs in Latin America via GetOnBoard
 
@@ -34,42 +34,19 @@ Company names resolved from /companies/:id endpoint.
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
   const flags = parseFlags(argv)
-  const cmd = (flags._ as string[])[0]
-
-  if (!cmd || flags.help || flags.h) {
-    process.stdout.write(HELP)
-    return cmd ? 0 : 1
-  }
-
-  if (cmd === "search") {
-    const fmt = (flags.format as string) || "json"
-
-    for (const name of ["jobage", "limit"] as const) {
-      if (flags[name] !== undefined) {
-        const v = parseIntFlag(name, flags[name])
-        if (v === null) return 1
-        flags[name] = String(v)
-      }
-    }
-
+  return runPortal(flags, HELP, "detail requires an <id> (job slug from search results)", runDetail, (format) => {
+    const limits = searchLimits(flags)
+    if (!limits) return 1
     const opts: SearchOpts = {
       query: typeof flags.query === "string" ? flags.query : undefined,
-      jobage: flags.jobage ? Number.parseInt(flags.jobage as string, 10) : 9999,
-      limit: flags.limit ? Math.max(1, Number.parseInt(flags.limit as string, 10)) : 25,
-      format: (["json", "table", "plain"].includes(fmt) ? fmt : "json") as SearchOpts["format"],
+      jobage: limits.jobage ?? 9999,
+      limit: limits.limit === undefined ? 25 : Math.max(1, limits.limit),
+      format,
       category: typeof flags.category === "string" ? flags.category : undefined,
       modality: typeof flags.modality === "string" ? flags.modality : undefined,
     }
     return runSearch(opts)
-  }
-
-  if (cmd === "detail") {
-    const opts = detailOptions(flags, "detail requires an <id> (job slug from search results)")
-    return opts ? runDetail(opts) : 1
-  }
-
-  process.stderr.write(JSON.stringify({ error: `Unknown command "${cmd}"`, code: "BAD_CMD" }) + "\n")
-  return 1
+  })
 }
 
 if (import.meta.main) process.exit(await main())

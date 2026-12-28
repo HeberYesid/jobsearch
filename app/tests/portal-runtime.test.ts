@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import {
-  cleanHtml, detailOptions, fetchPortal, parseFlags, parseIntFlag,
+  cleanFeedHtml, runPortal, searchLimits, cleanHtml, detailOptions, fetchPortal, parseFlags, parseIntFlag,
   parseLocationFlags, searchNumbers, withoutTrailingSlashes,
 } from "../../tools/portal-runtime";
 
@@ -47,4 +47,38 @@ test("portal requests reject invalid endpoints and retry only temporary failures
   } finally {
     fetchMock.mockRestore();
   }
+});
+
+test("feed markup preserves case-sensitive entities and paragraph boundaries", () => {
+  expect(cleanFeedHtml("a<br> &AMP; &amp; &#65; &#x42; &#x110000;")).toBe("a\n&AMP; & A B");
+  expect(cleanFeedHtml("<p>first</p>second")).toBe("first\nsecond");
+  expect(cleanFeedHtml(null)).toBeNull();
+});
+
+test("portal dispatch preserves the selected operation, format and exit code", async () => {
+  const invoke = (...args: string[]) => runPortal(parseLocationFlags(args), "usage", "missing id",
+    ({ id, format }) => Promise.resolve(id === "42" && format === "plain" ? 7 : 1),
+    (format) => ({ table: 2, plain: 3, json: 4 })[format]);
+  expect(await invoke("detail", "42", "--format=plain")).toBe(7);
+  expect(await invoke("search", "--format=table")).toBe(2);
+  expect(await invoke("search", "--format=plain")).toBe(3);
+  expect(await invoke("search", "--format=invalid")).toBe(4);
+  const out = spyOn(process.stdout, "write").mockReturnValue(true);
+  const err = spyOn(process.stderr, "write").mockReturnValue(true);
+  try {
+    expect(await invoke()).toBe(1);
+    expect(await invoke("search", "--help")).toBe(0);
+    expect(out).toHaveBeenCalledWith("usage");
+    expect(await invoke("detail")).toBe(1);
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("NO_ID"));
+    expect(await invoke("other")).toBe(1);
+    expect(err).toHaveBeenCalledWith(expect.stringContaining("BAD_CMD"));
+    expect(searchLimits(parseLocationFlags(["--jobage=bad"]))).toBeNull();
+    expect(searchLimits(parseLocationFlags(["--limit=bad"]))).toBeNull();
+  } finally {
+    out.mockRestore();
+    err.mockRestore();
+  }
+  expect(searchLimits(parseLocationFlags([]))).toEqual({ jobage: undefined, limit: undefined });
+  expect(searchLimits(parseLocationFlags(["--jobage=3", "-n=10"]))).toEqual({ jobage: 3, limit: 10 });
 });

@@ -3,7 +3,7 @@ import { runSearch, type SearchOpts } from "./commands/search.js"
 import { runDetail } from "./commands/detail.js"
 import { baseUrl } from "./helpers.js"
 
-import { detailOptions, parseFlags, parseIntFlag } from "../../../../../tools/portal-runtime.js"
+import { runPortal, parseFlags, parseIntFlag } from "../../../../../tools/portal-runtime.js"
 
 type FlagValue = string | boolean | string[] | undefined
 
@@ -61,16 +61,7 @@ best-effort, no SLA. Override with FREEHIRE_API_URL to use a self-hosted backend
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
   const flags = parseFlags(argv, "facet")
-  const cmd = (flags._ as string[])[0]
-
-  if (!cmd || flags.help || flags.h) {
-    process.stdout.write(HELP)
-    return cmd ? 0 : 1
-  }
-
-  if (cmd === "search") {
-    const fmt = (flags.format as string) || "json"
-
+  return runPortal(flags, HELP, "detail requires a <slug|url>", runDetail, (format) => {
     for (const name of ["jobage", "page", "limit"] as const) {
       if (flags[name] !== undefined) {
         const v = parseIntFlag(name, flags[name])
@@ -97,7 +88,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       jobage: flags.jobage ? Number.parseInt(flags.jobage as string, 10) : 9999,
       page: flags.page ? Math.max(1, Number.parseInt(flags.page as string, 10)) : 1,
       limit: flags.limit ? Math.max(1, Number.parseInt(flags.limit as string, 10)) : 25,
-      format: (["json", "table", "plain"].includes(fmt) ? fmt : "json") as SearchOpts["format"],
+      format,
       regions: commaList(flags.region),
       countries: commaList(flags.country),
       cities: commaList(flags.city),
@@ -109,15 +100,7 @@ export async function main(argv = process.argv.slice(2)): Promise<number> {
       facets,
     }
     return runSearch(opts)
-  }
-
-  if (cmd === "detail") {
-    const opts = detailOptions(flags, "detail requires a <slug|url>")
-    return opts ? runDetail(opts) : 1
-  }
-
-  process.stderr.write(JSON.stringify({ error: `Unknown command "${cmd}"`, code: "BAD_CMD" }) + "\n")
-  return 1
+  })
 }
 
 if (import.meta.main) process.exit(await main())
