@@ -197,7 +197,7 @@ jobs:
           if-no-files-found: error
           retention-days: 2
       - run: bun run build
-      - run: bun run playwright install --with-deps --only-shell chromium
+      - run: bun run playwright install --with-deps chromium
       - run: bun run test:e2e
 
   placeholder-integrity:
