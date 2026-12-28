@@ -18,6 +18,7 @@ import type { HiringContactResult } from "../services/hiring-contacts";
 import type { AutoMatch } from "../domain/automatic-matching";
 import type { MatchDisposition } from "../services/automatic-matching";
 import { matchingPanel } from "./automatic-matching";
+import { profileSteps } from "./profile-steps";
 import type { TodayItem } from "../services/today";
 import type { NetworkingReminder } from "../domain/networking";
 import type { BoardResult, WatchedBoard } from "../services/watched-boards";
@@ -108,14 +109,36 @@ function organizeSearchForm(f: HTMLFormElement) {
     portalOptions.open = portalSources.some(input => input.checked);
   });
   const submit = f.lastElementChild;
-  f.insertBefore(sources, submit);
+  sources.className = "source-grid";
+  const picker = disclosure("Fuentes de búsqueda", sources);
+  const updateCount = () => {
+    const count = sources.querySelectorAll("input:checked").length;
+    picker.querySelector("summary")!.textContent = `Elegir fuentes · ${count} de ${sources.querySelectorAll("input").length} seleccionadas`;
+  };
+  sources.addEventListener("change", updateCount);
+  updateCount();
+  picker.insertBefore(button("Quitar selección", () => {
+    for (const input of sources.querySelectorAll("input")) input.checked = false;
+    portalOptions.open = false;
+    updateCount();
+  }), sources);
+  f.insertBefore(picker, submit);
   f.insertBefore(portalOptions, submit);
-  f.insertBefore(disclosure("Opciones avanzadas", advanced), submit);
-  f.insertBefore(preferences, submit);
+  f.insertBefore(disclosure("Opciones avanzadas", advanced, preferences), submit);
+  f.addEventListener("invalid", event => {
+    if (event.target instanceof HTMLElement) {
+      const group = event.target.closest("details");
+      if (group) group.open = true;
+    }
+  }, true);
 }
 async function busy(node: HTMLButtonElement, action: () => unknown) {
   node.disabled = true; status.textContent = "";
-  try { await action(); } catch (error) { status.textContent = error instanceof Error ? error.message : "No se pudo completar la acción."; }
+  try { await action(); } catch (error) {
+    if (!node.isConnected) return;
+    status.textContent = error instanceof Error ? error.message : "No se pudo completar la acción.";
+    status.scrollIntoView({ block: "nearest" });
+  }
   finally { node.disabled = false; }
 }
 function form(name: string, submitLabel: string, submit: (data: FormData) => Promise<unknown>) {
@@ -184,18 +207,20 @@ async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
   select(f, "language", "Idioma de la publicación", [["es", "Español"], ["en", "English"]]);
   field(f, "location", "Ubicación indicada"); field(f, "salary", "Salario tal como aparece");
   field(f, "posted_at", "Fecha original indicada en la fuente (opcional)").placeholder = "AAAA-MM-DD o fecha ISO con zona";
-  const capture = disclosure("Guardar una vacante", el("p", "Pega la publicación original. Los datos que no aparezcan quedarán sin conocer.", "muted"), f); capture.className = "job-capture";
+  const capture = el("section", undefined, "job-capture");
+  capture.append(el("h2", "Nueva vacante"), f);
   capture.hidden = true;
   const add = button("Guardar vacante", () => {
     capture.hidden = !capture.hidden;
-    capture.open = !capture.hidden;
     add.setAttribute("aria-expanded", String(!capture.hidden));
     if (!capture.hidden) f.querySelector<HTMLInputElement>("input")?.focus();
   });
   capture.id = "job-capture"; add.className = "primary"; add.setAttribute("aria-controls", capture.id); add.setAttribute("aria-expanded", "false");
   add.prepend(icon("M12 5v14 M5 12h14", "button-icon"));
   pageActions.replaceChildren(add);
-  root.append(el("p", "Revisa las vacantes que guardaste y consulta su publicación original.", "page-intro"), capture);
+  const cancel = button("Cancelar", () => { capture.hidden = true; add.setAttribute("aria-expanded", "false"); add.focus(); });
+  f.append(cancel);
+  root.append(capture);
   const filters = form("Filtrar por fecha", "Aplicar filtro", async data => { await jobs(0, String(data.get("recency")), windowSize.value, true); });
   filters.className = "recency-filters";
   const recency = select(filters, "recency", "Vista de vacantes", [["", "Todas (orden de revisión)"], ["published", "Publicadas recientemente"], ["detected", "Detectadas recientemente"]]);
@@ -230,12 +255,24 @@ async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
     const empty = el("section", undefined, "empty-jobs");
     const mark = el("div", undefined, "empty-mark");
     mark.append(icon("M6 4h9l3 3v13H6z M14 4v4h4 M9 12h6 M9 16h4"));
-    const heading = el("h2", mode ? "Sin coincidencias para este filtro" : "Tu primera vacante");
+    const heading = el("h2", mode ? "Sin coincidencias para este filtro" : "Empieza tu búsqueda");
     heading.tabIndex = -1;
     const actions = el("div", undefined, "detail-actions");
     if (mode) actions.append(button("Ver todas las vacantes", () => jobs(0, "", "24", true)));
     else actions.append(add, button("Buscar oportunidades", () => show("search")));
-    empty.append(mark, heading, el("p", mode ? "Elige otra ventana de tiempo o vuelve a la lista completa." : "Pega una publicación que ya encontraste o busca nuevas oportunidades desde aquí."), actions);
+    if (mode) empty.append(mark, heading, el("p", "Elige otra ventana de tiempo o vuelve a la lista completa."), actions);
+    else {
+      const steps = el("ol", undefined, "welcome-steps");
+      const step = (name: string, description: string, ...controls: HTMLElement[]) => {
+        const item = el("li");
+        item.append(el("h3", name), el("p", description), ...controls);
+        steps.append(item);
+      };
+      step("Prepara tu perfil", "Describe una habilidad y cómo la usaste. Puedes hacerlo más tarde.", button("Abrir mi perfil", () => show("profile")));
+      step("Elige una vacante", "Pega una oferta que tengas a mano o busca en fuentes públicas.", actions);
+      step("Compara y decide", "Abre la oferta para revisar requisitos y preparar tu postulación. Tú decides cuándo enviarla.");
+      empty.append(heading, steps);
+    }
     root.append(empty);
     if (focusResults) heading.focus();
     return;
@@ -347,7 +384,8 @@ async function jobDetail(jobId: string) {
   if (job.canonical_id) panel.append(el("p", "Esta publicación está vinculada como alias a otra vacante. Las postulaciones se comparten en ese grupo."), button("Abrir vacante principal", () => jobDetail(String(job.canonical_id))));
   await loadProfiles();
   const p = profiles.at(-1);
-  if (p) { panel.append(await comparisonForm(p, job)); if (job.language_status !== "pending_review") panel.append(packetForm(p, job)); } else panel.append(el("p", "Añade una versión de tu perfil para comparar requisitos o preparar un paquete para el asistente."));
+  if (p) { reading.before(await comparisonForm(p, job, match)); if (job.language_status !== "pending_review") panel.append(packetForm(p, job)); }
+  else reading.before(button("Crear mi perfil para comparar", () => show("profile", true, { returnJob: job.id })));
 }
 
 function hiringContactView(jobId: string) {
@@ -378,9 +416,9 @@ function hiringContactView(jobId: string) {
 }
 const tierLabels: Record<string, string> = { recommended: "Recomendada según los requisitos revisados", needs_information: "Falta información", blocked: "Condición obligatoria incompatible", stretch: "Oportunidad con brechas conocidas", low_fit: "Ajuste bajo" };
 const outcomeLabels: Record<string, string> = { supported: "Sustentado", partially_supported: "Sustentado parcialmente", gap_confirmed: "Brecha confirmada", unknown: "Desconocido", conflicted: "Contradictorio", not_applicable: "No aplica" };
-async function comparisonForm(p: Profile, job: Job) {
+async function comparisonForm(p: Profile, job: Job, match: AutoMatch) {
   const box = el("section"), output = el("div"), rows: { prefix: string; group: HTMLFieldSetElement }[] = [];
-  box.append(el("h3", "Comparar requisitos con tu evidencia"), el("p", "Registra cada condición de la publicación. Revisa los requisitos obligatorios y señala lo que falta por confirmar; el sistema conserva esta evaluación y sus fuentes."));
+  box.append(el("h3", "¿Cumples los requisitos?"));
   const render = (evaluation: Evaluation) => {
     const resultLabel = tierLabels[evaluation.tier] ?? evaluation.tier;
     output.replaceChildren(el("h4", evaluation.stale ? `Resultado anterior: ${resultLabel}` : resultLabel));
@@ -425,17 +463,30 @@ async function comparisonForm(p: Profile, job: Job) {
     savedList.querySelector("h4")?.focus();
   });
   f.addEventListener("input", invalidateReview);
-  f.insertBefore(button("Añadir requisito", () => {
+  const reviewButton = f.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+  reviewButton.disabled = true;
+  type Suggestion = AutoMatch["requirements"][number];
+  function addRequirement(suggestion?: Suggestion, trigger?: HTMLButtonElement) {
     invalidateReview();
     const prefix = `r${rows.length}-${crypto.randomUUID()}`, group = el("fieldset"); group.append(el("legend", "Requisito de la publicación"));
-    const remove = button("Quitar este requisito", () => { const index = rows.findIndex(r => r.prefix === prefix); if (index >= 0) rows.splice(index, 1); group.remove(); invalidateReview(); }); group.append(remove);
+    const remove = button("Quitar este requisito", () => {
+      const index = rows.findIndex(r => r.prefix === prefix);
+      if (index >= 0) rows.splice(index, 1);
+      group.remove();
+      invalidateReview();
+      reviewButton.disabled = !rows.length;
+      if (trigger) trigger.hidden = false;
+      (trigger ?? manual).focus();
+    });
+    group.append(remove);
     const add = (name: string, caption: string, kind: "text" | "textarea" = "text", required = false) => field(group, `${prefix}-${name}`, caption, kind, required);
-    add("text", "Texto exacto del requisito", "textarea", true); add("locator", "Párrafo o ubicación en la publicación", "text", true);
+    const quote = add("text", "Texto exacto del requisito", "textarea", true);
+    const locator = add("locator", "Párrafo o ubicación en la publicación", "text", true);
     select(group, `${prefix}-category`, "Categoría", [["skill", "Habilidad"], ["professional_experience", "Experiencia profesional"], ["project_experience", "Experiencia en proyectos"], ["education", "Formación o condición de estudiante"], ["working_language", "Idioma de trabajo"], ["location", "Residencia o ubicación"], ["modality", "Modalidad"], ["hours", "Horario"], ["compensation", "Salario"], ["authorization", "Autorización para trabajar"], ["deadline", "Fecha límite"], ["other", "Otra condición"]]);
-    select(group, `${prefix}-priority`, "Prioridad indicada", [["required", "Obligatorio"], ["preferred", "Deseable"], ["unclear", "Sin aclarar"]]);
+    const priority = select(group, `${prefix}-priority`, "Prioridad indicada", [["required", "Obligatorio"], ["preferred", "Deseable"], ["unclear", "Sin aclarar"]]);
     select(group, `${prefix}-outcome`, "Resultado propuesto de la comparación", [["unknown", "Desconocido"], ...Object.entries(outcomeLabels).filter(([key]) => key !== "unknown")]);
-    select(group, `${prefix}-claim`, "Afirmación del perfil que lo sustenta", [["", "Sin afirmación disponible"], ...p.claims.map(c => [c.id, c.variants.es ?? c.variants.en ?? c.id] as [string, string])]);
-    add("rationale", "Justificación y alcance de la evidencia", "textarea", true);
+    const claim = select(group, `${prefix}-claim`, "Evidencia de tu perfil", [["", "Sin seleccionar"], ...p.claims.filter(c => c.status === "confirmed").map(c => [c.id, c.variants[job.language] ?? c.variants.es ?? c.variants.en ?? c.id] as [string, string])]);
+    const rationale = add("rationale", "¿Por qué elegiste este resultado?", "textarea", true);
     add("countries", "Países permitidos, separados por comas (solo si se indican)");
     select(group, `${prefix}-cefr`, "Nivel mínimo de idioma, si se indica", [["", "No indicado"], ...["A1", "A2", "B1", "B2", "C1", "C2"].map(s => [s, s] as [string, string])]);
     select(group, `${prefix}-modality`, "Modalidad explícita", [["", "Sin aclarar"], ["remote", "Remota"], ["onsite_cucuta", "Presencial en Cúcuta"], ["onsite_elsewhere", "Presencial en otra ciudad"], ["hybrid", "Híbrida"]]);
@@ -444,9 +495,42 @@ async function comparisonForm(p: Profile, job: Job) {
     ]);
     add("years", "Años profesionales mínimos, si se indican").inputMode = "decimal";
     checkbox(group, `${prefix}-hard`, "Es una exclusión obligatoria y he confirmado la incompatibilidad.");
-    rows.push({ prefix, group }); f.insertBefore(group, f.lastElementChild);
-  }), f.lastElementChild);
-  box.append(disclosure("Preparar comparación requisito por requisito", f, savedList), output);
+    const category = group.querySelector<HTMLSelectElement>(`[name="${prefix}-category"]`)!;
+    const conditions: Record<string, string> = { countries: "location", cefr: "working_language", modality: "modality", experience_scope: "professional_experience", years: "professional_experience" };
+    function showConditions() {
+      for (const [key, type] of Object.entries(conditions)) {
+        const input = group.querySelector<HTMLInputElement>(`[name="${prefix}-${key}"]`)!;
+        input.parentElement!.hidden = input.disabled = category.value !== type;
+      }
+    }
+    category.addEventListener("change", showConditions);
+    if (suggestion) {
+      quote.value = suggestion.citation.quote;
+      locator.value = "Línea " + job.text.slice(0, suggestion.citation.start).split("\n").length;
+      category.value = { skill: "skill", language: "working_language", experience: "professional_experience", seniority: "other", location: "location", modality: "modality", other: "other" }[suggestion.category];
+      priority.value = suggestion.priority;
+      if (suggestion.evidence && match.profile_version === p.id) claim.value = suggestion.evidence.claim_id;
+      rationale.placeholder = suggestion.reason;
+    }
+    showConditions();
+    rows.push({ prefix, group });
+    f.insertBefore(group, reviewButton);
+    reviewButton.disabled = false;
+    if (trigger) trigger.hidden = true;
+    (suggestion ? category : quote).focus();
+  }
+  const suggestions = el("div", undefined, "requirement-options");
+  const manual = button("Añadir requisito", () => addRequirement());
+  if (match.observation_id === job.observation_id) {
+    for (const item of match.requirements) {
+      if (item.citation.field !== "text" || !job.text.includes(item.citation.quote)) continue;
+      const pick = button("Añadir · " + item.label, () => addRequirement(item, pick));
+      pick.append(el("span", item.citation.quote));
+      suggestions.append(pick);
+    }
+  }
+  f.prepend(el("p", suggestions.childElementCount ? "Elige una frase para completar el requisito. Revisa la sugerencia y decide si lo cumples." : "Copia un requisito de la oferta y compáralo con tu perfil."), suggestions, manual);
+  box.append(disclosure("Comparar con mi perfil", f, savedList), output);
   const history = await api<Evaluation[]>(`evaluations?vacancy_id=${job.id}`);
   if (history.length) { render(history.at(-1)!); box.append(disclosure("Versiones de evaluación", ...history.map(e => button(`${displayTime(e.created_at)}: ${tierLabels[e.tier]}${e.stale ? " (anterior)" : ""}`, () => render(e))))); }
   return box;
@@ -552,13 +636,18 @@ function deliveryView(application: Application, initial: DeliveryChecklist) {
   return disclosure("Entregables que pide la vacante", el("p", "Añade solo lo que pide el empleador. Puedes guardar una lista vacía si la publicación no indica entregables. Marcar un elemento como listo no registra un envío.", "muted"), summary, checklist);
 }
 
-async function profile() {
+async function profile(returnJob?: string) {
   root.replaceChildren(); await loadProfiles();
-  root.append(el("p", "Cada cambio crea una versión. Las fuentes anteriores se conservan y leerlas no confirma sus afirmaciones."));
+  root.append(el("p", profiles.length ? "Solo se usan los textos que apruebes y puedas respaldar." : "Empieza con una habilidad o un proyecto. Podrás añadir más después."));
+  const editor = disclosure("Añadir a mi perfil");
+  editor.open = !profiles.length;
+  root.append(editor);
+  if (returnJob) pageActions.replaceChildren(button("Volver a la vacante", async () => { await show("jobs"); await jobDetail(returnJob); }));
+  else if (profiles.length) pageActions.replaceChildren(button("Ver vacantes", () => show("jobs")));
   const contact = await api<Contact | null>("contact");
   const contactForm = form("Datos de contacto para documentos", "Guardar contacto aprobado", async d => {
     await api("contact", { ...Object.fromEntries(d), approved: d.has("approved"), links: String(d.get("links")).split(/\r?\n/).map(s => s.trim()).filter(Boolean) });
-    await profile(); status.textContent = "Contacto guardado por separado. Podrás elegir incluirlo en cada documento.";
+    await profile(returnJob); status.textContent = "Contacto guardado por separado. Podrás elegir incluirlo en cada documento.";
   });
   field(contactForm, "name", "Nombre para los documentos", "text", true, contact?.name ?? "");
   field(contactForm, "email", "Correo de contacto", "text", false, contact?.email ?? "");
@@ -566,10 +655,14 @@ async function profile() {
   field(contactForm, "location", "Ciudad o ubicación para mostrar", "text", false, contact?.location ?? "");
   field(contactForm, "links", "Enlaces de portafolio, uno por línea", "textarea", false, contact?.links.join("\n") ?? "");
   checkbox(contactForm, "approved", "Apruebo guardar estos datos de contacto para seleccionarlos en mis documentos.", true);
-  root.append(disclosure("Datos de contacto (separados de la evidencia)", contactForm));
+  root.append(disclosure("Datos de contacto para el CV y la carta", contactForm));
   const sources = el("div");
   root.append(button("Revisar archivos existentes del perfil", async () => {
     const files = await api<{ name: string; contents: string; hash: string }[]>("profile/sources");
+    if (!files.length) {
+      sources.replaceChildren(el("p", "No hay archivos de perfil. Puedes añadir una afirmación manualmente."));
+      return;
+    }
     sources.replaceChildren(...files.map(f => disclosure(f.name, el("p", `Huella: ${f.hash}`), el("pre", f.contents, "source"))));
   }), sources);
   const latest = profiles.at(-1);
@@ -579,7 +672,7 @@ async function profile() {
       const residence = String(data.get("residence")).trim(), city = String(data.get("city")).trim(), target = String(data.get("target")).trim();
       const modalities = data.getAll("modality").map(String);
       await api("profile/versions", { ...latest, preferences: { ...previous, ...(residence ? { residence } : {}), ...(city ? { city } : {}), ...(target ? { target } : {}), ...(modalities.length ? { accepted_modalities: modalities } : {}) } });
-      await profile(); status.textContent = "Preferencias guardadas en una versión nueva del perfil.";
+    await profile(returnJob); status.textContent = "Preferencias guardadas en una versión nueva del perfil.";
     });
     field(preferences, "residence", "País de residencia", "text", false, String(latest.preferences.residence ?? ""));
     field(preferences, "city", "Ciudad de residencia", "text", false, String(latest.preferences.city ?? ""));
@@ -606,7 +699,7 @@ async function profile() {
         }
       }
       if (c.caveats) item.append(el("p", `Notas internas: ${c.caveats}`, "muted"));
-      item.append(button("Corregir esta afirmación", () => {
+      item.append(button("Editar", () => {
         editing = c.id; const e = latest.evidence.find(e => c.evidence_ids.includes(e.id));
         const values = { category: c.category, es: c.variants.es ?? "", en: c.variants.en ?? "", context: c.context, contribution: c.contribution,
           reference: e?.reference ?? "", locator: e?.locator ?? "", excerpt: e?.excerpt ?? "", evidence_status: c.evidence_status, caveats: c.caveats,
@@ -614,15 +707,17 @@ async function profile() {
         for (const [name, value] of Object.entries(values)) { const control = f.elements.namedItem(name) as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement; control.value = value; }
         (f.elements.namedItem("retain") as HTMLInputElement).checked = e?.retain_approved ?? false;
         for (const language of ["es", "en"]) (f.elements.namedItem(`approved_${language}`) as HTMLInputElement).checked = false;
-        f.closest("details")!.open = true; f.scrollIntoView({ block: "start" }); (f.elements.namedItem("es") as HTMLTextAreaElement).focus();
+        editor.open = true;
+        editor.querySelector("summary")!.textContent = "Editar información del perfil";
+        restart();
         status.textContent = "La corrección creará una versión nueva. Confirma por separado cada redacción que quieras usar en documentos.";
-      }), button("Retirar esta afirmación", async () => {
-        await api("profile/versions", { ...latest, claims: latest.claims.map(other => other.id === c.id ? { ...other, status: "withdrawn" } : other), source_summary: "Candidate withdrew a claim; prior versions retained" }); await profile(); status.textContent = "Afirmación retirada en una versión nueva; el historial se conserva.";
+      }), button("Retirar del perfil", async () => {
+        await api("profile/versions", { ...latest, claims: latest.claims.map(other => other.id === c.id ? { ...other, status: "withdrawn" } : other), source_summary: "Candidate withdrew a claim; prior versions retained" }); await profile(returnJob); status.textContent = "Afirmación retirada en una versión nueva; el historial se conserva.";
       })); list.append(item);
     }
     root.append(list, disclosure("Evidencia y versiones anteriores", ...profiles.toReversed().map(p => jsonView(p))));
   }
-  const f = form("Añadir afirmación con evidencia", "Guardar nueva versión del perfil", async data => {
+  const f = form("Información del perfil", "Guardar en mi perfil", async data => {
     const claimId = editing ?? crypto.randomUUID(), evidenceId = crypto.randomUUID();
     const variants = { es: String(data.get("es") ?? "").trim(), en: String(data.get("en") ?? "").trim() };
     if (!variants.es && !variants.en) throw new Error("Escribe la afirmación en al menos un idioma.");
@@ -634,29 +729,34 @@ async function profile() {
     const cefr = String(data.get("cefr") ?? ""), years = String(data.get("professional_years") ?? "").trim(), scope = String(data.get("occupational_scope") ?? "");
     const facts = { ...(cefr ? { cefr } : {}), ...(years ? { professional_years: Number(years) } : {}), ...(scope && claim.category === "experience" && claim.context === "professional" ? { occupational_scope: scope } : {}) };
     await api("profile/versions", { approved: confirmed || latest?.approved === true, source_summary: String(data.get("reference")), preferences: latest?.preferences ?? {}, claims: [...(latest?.claims ?? []).filter(c => c.id !== editing), { ...claim, facts }], evidence: [...(latest?.evidence ?? []), evidence] });
-    await profile(); status.textContent = "Nueva versión guardada. Las fuentes originales siguen intactas.";
+    await profile(returnJob);
+    status.textContent = confirmed ? "Nueva versión guardada. Puedes añadir más información o revisar vacantes." : "Borrador guardado. Usa «Editar» para aprobar el texto cuando esté listo.";
+    title.focus();
   });
-  select(f, "category", "Tipo de afirmación", [["skill", "Habilidad"], ["project", "Proyecto"], ["education", "Formación o matrícula"], ["authorization", "Autorización o convenio confirmado"], ["language", "Idioma"], ["experience", "Experiencia"], ["preference", "Preferencia o condición"]]);
+  select(f, "category", "¿Qué quieres añadir?", [["skill", "Habilidad"], ["project", "Proyecto"], ["education", "Formación o matrícula"], ["authorization", "Autorización o convenio confirmado"], ["language", "Idioma"], ["experience", "Experiencia"], ["preference", "Preferencia o condición"]]);
   const spanish = field(f, "es", "Redacción en español", "textarea");
   const approveSpanish = checkbox(f, "approved_es", "Confirmo mi contribución y apruebo esta redacción en español.");
-  const english = field(f, "en", "Redacción en inglés, si existe una versión sustentada", "textarea");
+  const english = field(f, "en", "Redacción en inglés", "textarea");
   const approveEnglish = checkbox(f, "approved_en", "Confirmo mi contribución y apruebo esta redacción en inglés.");
   spanish.addEventListener("input", () => { approveSpanish.checked = false; });
   english.addEventListener("input", () => { approveEnglish.checked = false; });
   select(f, "context", "Contexto", [["unknown", "Por confirmar"], ["academic", "Académico"], ["personal", "Personal"], ["professional", "Profesional"], ["collaborative", "Colaborativo"]]);
-  field(f, "contribution", "Tu contribución concreta", "textarea", true);
+  field(f, "contribution", "Tu contribución concreta", "textarea", true).placeholder = "¿Qué parte hiciste tú?";
   select(f, "cefr", "Nivel de idioma confirmado, si corresponde", [["", "Sin dato confirmado"], ...["A1", "A2", "B1", "B2", "C1", "C2"].map(s => [s, s] as [string, string])]);
   select(f, "occupational_scope", "Ámbito laboral (solo para experiencia profesional)", [["", "Sin confirmar o no corresponde"], ...Object.entries(occupationalScopes)]);
   field(f, "professional_years", "Años profesionales sustentados en ese ámbito, si corresponde").inputMode = "decimal";
-  field(f, "reference", "Documento o fuente", "text", true); field(f, "locator", "Párrafo, archivo, commit o respuesta fechada", "text", true);
-  field(f, "excerpt", "Extracto mínimo de evidencia", "textarea", true);
+  field(f, "reference", "Documento o fuente", "text", true).placeholder = "Ej. informe de proyecto o CV";
+  field(f, "locator", "¿En qué parte aparece?", "text", true).placeholder = "Ej. página 2, sección Proyectos";
+  field(f, "excerpt", "Fragmento que lo demuestra", "textarea", true).placeholder = "Copia solo las líneas necesarias de la fuente.";
   select(f, "evidence_status", "Qué se ha comprobado", ["declared", "artifact_observed", "run_observed", "conflicted", "unresolved"].map(s => [s, label(s)]));
   const caveats = field(f, "caveats", "Notas internas: límites, discrepancias o puntos por confirmar", "textarea");
   const caveatHelp = el("p", "Las notas internas no se añaden al CV ni a la carta. Incluye en la redacción aprobada cualquier aclaración que el empleador necesite para entender tu experiencia.", "muted");
   caveatHelp.id = "profile-caveat-help"; caveats.setAttribute("aria-describedby", caveatHelp.id);
   f.insertBefore(caveatHelp, f.lastElementChild);
   checkbox(f, "retain", "Autorizo conservar este extracto en el almacenamiento privado local.");
-  root.append(disclosure("Añadir una afirmación y su evidencia", f));
+  const restart = profileSteps(f);
+  editor.append(f);
+  if (latest) editor.append(button("Cancelar edición", () => profile(returnJob)));
 }
 
 async function applications(page = 0) {
@@ -786,15 +886,41 @@ async function search() {
     watchedBoardsView(unread => { boardShortcut.textContent = unread ? `Empresas vigiladas (${unread} sin leer)` : "Empresas vigiladas"; }),
   ]);
   const searchIntro = el("div", undefined, "search-intro");
-  searchIntro.append(el("p", "Consulta fuentes públicas. Las coincidencias se guardan en Vacantes para que puedas revisarlas.", "muted"), boardShortcut);
-  searchIntro.append(anchor("https://www.ycombinator.com/jobs/role/software-engineer", "Explorar el catálogo de ingeniería de Y Combinator"));
+  searchIntro.append(el("p", "Las ofertas que coincidan se guardarán en Vacantes.", "muted"), boardShortcut);
+  watched.append(anchor("https://www.ycombinator.com/jobs/role/software-engineer", "Explorar empleos de ingeniería en Y Combinator"));
   root.replaceChildren(searchIntro);
-  const output = el("div"), f = form("Buscar oportunidades públicas", "Buscar oportunidades", async data => {
+  const output = el("div");
+  output.tabIndex = -1;
+  output.setAttribute("aria-live", "polite");
+  let searching = false;
+  async function runSearch(criteria: object) {
+    if (searching) return;
+    searching = true;
     output.replaceChildren(el("p", "Consultando las fuentes elegidas…"));
-    const run = await api<SearchRun>("search-runs", { ...searchCriteria(data), opt_in: data.has("opt_in") });
-    renderRun(output, run); status.textContent = "Consulta terminada. Revisa el resultado de cada fuente.";
+    output.scrollIntoView({ block: "nearest" });
+    try {
+      const run = await api<SearchRun>("search-runs", criteria);
+      if (!output.isConnected) return;
+      renderRun(output, run);
+    } catch (error) {
+      const message = error instanceof TypeError ? "Se perdió la conexión con la app. Comprueba que esté abierta y vuelve a buscar." :
+        error instanceof Error ? error.message : "No se pudo completar la búsqueda.";
+      output.replaceChildren(el("p", message, "field-error"));
+    } finally { searching = false; }
+    if (output.isConnected) output.focus();
+  }
+  const f = form("Buscar oportunidades públicas", "Buscar oportunidades", async data => {
+    if (!data.has("source")) {
+      output.replaceChildren();
+      f.querySelector("details")!.open = true;
+      throw new Error("Selecciona al menos una fuente.");
+    }
+    await runSearch({ ...searchCriteria(data), opt_in: data.has("opt_in") });
   });
-  field(f, "keywords", "Términos de búsqueda, separados por comas", "text", true, developmentKeywords.join(", "));
+  const keywords = field(f, "keywords", "Cargos o habilidades separados por comas", "textarea", true, developmentKeywords.join(", "));
+  keywords.placeholder = "Por ejemplo, backend, Python, SQL";
+  keywords.maxLength = 4000;
+  keywords.className = "search-terms";
   field(f, "location", "Ubicación (por ejemplo Remote)", "text", false, "Remote");
   field(f, "jobage", "Antigüedad máxima en días (LinkedIn e Indeed)");
   field(f, "jobage_minutes", "Antigüedad máxima en minutos (solo LinkedIn; excluye días)");
@@ -863,8 +989,7 @@ async function search() {
     const group = el("section");
     group.append(el("h2", "Criterios guardados"), el("p", "Para buscar en LinkedIn o Indeed con estos criterios, confirma primero el permiso de consulta arriba.", "muted"));
     for (const preset of presets) group.append(button(`Buscar con criterios: ${preset.name}`, async () => {
-      const run = await api<SearchRun>("search-runs", { preset_id: preset.id, opt_in: new FormData(f).has("opt_in") });
-      renderRun(output, run); status.textContent = "Consulta terminada. Revisa los resultados de los criterios guardados.";
+      await runSearch({ preset_id: preset.id, opt_in: new FormData(f).has("opt_in") });
     }));
     root.append(group);
   }
@@ -1059,7 +1184,14 @@ const searchStatusLabels: Record<string, string> = { success: "Consulta completa
 function renderRun(output: HTMLElement, run: SearchRun) {
   const names = searchStatusLabels;
   output.replaceChildren(el("h3", names[run.status] ?? run.status), el("p", displayTime(run.started_at)));
-  for (const s of run.sources) output.append(el("p", `${s.source}: ${names[s.status] ?? s.status}. Resultados: ${s.count}. ${s.from_cache ? "Desde caché." : ""} ${s.fetched_at ? `Observados: ${displayTime(s.fetched_at)}.` : ""} ${s.next_allowed_at ? `Próxima consulta permitida: ${displayTime(s.next_allowed_at)}.` : ""} ${s.code ?? ""}`));
+  const diagnostics = el("ul");
+  for (const s of run.sources) {
+    const summary = s.status === "failed" ? "No se pudo consultar esta fuente. Inténtalo más tarde." :
+      `${names[s.status] ?? s.status}. Resultados: ${s.count}.`;
+    output.append(el("p", `${s.source}: ${summary} ${s.from_cache ? "Desde caché." : ""} ${s.fetched_at ? `Observados: ${displayTime(s.fetched_at)}.` : ""} ${s.next_allowed_at ? `Próxima consulta permitida: ${displayTime(s.next_allowed_at)}.` : ""}`));
+    if (s.code) diagnostics.append(el("li", `${s.source}: ${s.code}`));
+  }
+  if (diagnostics.childElementCount) output.append(disclosure("Detalles técnicos de las fuentes", diagnostics));
   if (run.matches?.length) {
     const list = el("ul", undefined, "records");
     const changes = { new: "Nueva", updated: "Actualizada", unchanged: "Ya guardada" };
@@ -1155,10 +1287,10 @@ async function scheduleView() {
   return panel;
 }
 async function outcomeView() {
-  root.replaceChildren(el("p", "Los resultados se calculan a partir de envíos y respuestas que hayas registrado. Los borradores se mantienen fuera del denominador de envíos."));
+  root.replaceChildren(el("p", "Aquí verás las respuestas y entrevistas de tus postulaciones enviadas."));
   const output = el("div"), f = form("Elegir ventana del informe", "Actualizar informe", async d => { await render(Number(d.get("maturity")), String(d.get("from")), String(d.get("to"))); });
   field(f, "from", "Envíos desde (hora de Bogotá, opcional)", "datetime-local"); field(f, "to", "Envíos hasta (hora de Bogotá, opcional)", "datetime-local");
-  field(f, "maturity", "Días para distinguir una postulación reciente (criterio de reporte)", "text", true, "14"); root.append(f, output);
+  field(f, "maturity", "Días para considerar reciente un envío", "text", true, "14"); root.append(f, output);
   async function render(days: number, from = "", to = "") {
     const query = new URLSearchParams({ maturity_days: String(days), analytics: "1" }); if (from) query.set("from", new Date(from + "-05:00").toISOString()); if (to) query.set("to", new Date(to + "-05:00").toISOString());
     const report = await api<{ counts: Record<string, number>; as_of: string; maturity_days: number; response_rate: { numerator: number; denominator: number; percent: number | null }; pending_recent: number; submitted: unknown[]; analytics: ReturnType<typeof applicationAnalytics> }>(`outcomes?${query}`);
@@ -1170,7 +1302,17 @@ async function outcomeView() {
       el("p", `Envíos recientes pendientes: ${report.pending_recent}. El silencio no se interpreta como rechazo.`),
       el("p", "Las vacantes y preparaciones son conteos actuales. Selecciona los documentos que realmente usaste al registrar un envío."),
       disclosure("Detalle de la muestra", jsonView(report.submitted)), button("Exportar informe JSON", () => download("outcomes.json", JSON.stringify(report, null, 2))), anchor("/api/report?format=html", "Abrir informe HTML local"));
-    output.append(analyticsView(report.analytics, month => { void show("market", true, { marketGapMonth: month }); }, () => { void show("applications"); }));
+    const analytics = analyticsView(report.analytics, month => { void show("market", true, { marketGapMonth: month }); }, () => { void show("applications"); });
+    if (!report.counts.submitted) {
+      const details = disclosure("Ver conteos, informe semanal y exportaciones", ...Array.from(output.childNodes), analytics);
+      output.replaceChildren(el("h2", from || to ? "Sin envíos en estas fechas" : "Aún no hay envíos registrados"),
+        el("p", from || to ? "Prueba con otras fechas o borra ambos campos y actualiza el informe." : "Cuando envíes una candidatura fuera de la app, registra el envío en Postulaciones."),
+        button("Ir a Postulaciones", () => show("applications")), details);
+      if (!from && !to && f.parentElement === root) {
+        const filters = disclosure("Filtrar por fechas y antigüedad", f);
+        root.insertBefore(filters, output);
+      }
+    } else output.append(analytics);
     const quality = await api<{ labeled_evaluations: number; unknown_labels: number; recommended_false_positive_rate: { numerator: number; denominator: number }; missing_fact_rate: { numerator: number; denominator: number }; duplicate_decisions: unknown; sources: unknown[] }>("quality");
     output.append(disclosure("Calidad de las recomendaciones y fuentes", el("p", `Evaluaciones valoradas por ti: ${quality.labeled_evaluations}; sin juicio confirmado: ${quality.unknown_labels}. Recomendaciones que marcaste como no relevantes: ${quality.recommended_false_positive_rate.numerator}/${quality.recommended_false_positive_rate.denominator}. Requisitos con información desconocida o contradictoria: ${quality.missing_fact_rate.numerator}/${quality.missing_fact_rate.denominator}.`), el("p", "Estas valoraciones describen tu utilidad percibida. No son una medida de precisión independiente ni de probabilidad de contratación. Los requisitos usan la última evaluación guardada de cada vacante, que puede necesitar actualización."), jsonView({ duplicates: quality.duplicate_decisions, sources: quality.sources }), button("Exportar informe de calidad", () => download("quality.json", JSON.stringify(quality, null, 2)))));
   }
@@ -1251,8 +1393,8 @@ async function today() {
   }
 }
 
-async function show(view: string, focusHeading = true, context: { marketGapMonth?: string; networkingVacancyId?: string; networkingContactId?: string } = {}) {
-  const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); }, context.marketGapMonth)], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
+async function show(view: string, focusHeading = true, context: { marketGapMonth?: string; networkingVacancyId?: string; networkingContactId?: string; returnJob?: string } = {}) {
+  const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); }, context.marketGapMonth)], profile: ["Mi perfil", () => profile(context.returnJob)], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
   views.networking = ["Networking", () => networkingView(root, api, context.networkingVacancyId, context.networkingContactId)];
   views.today = ["Hoy", today];
   const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;

@@ -31,7 +31,7 @@ export function matchingPanel(match: AutoMatch, disposition: MatchDisposition,
     rows.append(...match.requirements.map(requirementRow));
     panel.append(disclosure("Citas y evidencia de la coincidencia", rows));
   }
-  const actions = el("div");
+  const actions = el("div", undefined, "detail-actions");
   const state = el("p");
   state.setAttribute("role", "status");
   state.textContent = { saved: "Guardada para revisar.", dismissed: "Descartada de Hoy.", undecided: "" }[disposition];
