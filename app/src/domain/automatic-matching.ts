@@ -53,6 +53,8 @@ const us = String.raw`(?:u\.?s\.?a?\.?|ee\.?\s*uu\.?|united states|estados unido
 const geographyExclusion = new RegExp(String.raw`\b(?:excepto|salvo|except|excluding|not hiring in|no contratamos en)\s+colombia\b|\b(?:must (?:live|reside|be based) in|solo (?:en|desde))\s+(?:the )?${us}(?=\s*$|[.!;)]\s*$|\s+only\b)|^(?:remote|remot[oa])?[, /(-]*(?:(?:residents of|solo)\s+)?${us}[ )-]*(?:only)?$`, "i");
 const geoInclusion = /\b(?:worldwide|globalmente|desde cualquier pais|latin america|latinoamerica|latam|colombia)\b/;
 
+const compareKeys = (a: string, b: string) => a.localeCompare(b, "en");
+
 function concepts(value: string) {
   return new Map([
     ...extractMarketSkills("", value).filter(skill => skill.category !== "language").map(skill => [skill.skill, skill.label] as const),
@@ -135,7 +137,7 @@ export function automaticMatch(job: Job, profile?: Profile): AutoMatch {
     if (priority === "unclear" && !/\b(?:experienc[ei]a?|proficiency|fluency)\b/.test(value)) continue;
     recognized = false;
     const skills = concepts(quote);
-    const years = /\b(\d{1,2}(?:[.,]\d+)?)(?:\s*[-–]\s*\d{1,2})?\s*\+?\s*(?:years?|anos)\b/.exec(value);
+    const years = /\b(\d{1,2}(?:[.,]\d+)?)(?:\s*[-–]\s*\d{1,2})?\s*(?:\+\s*)?(?:years?|anos)\b/.exec(value);
     if (years) {
       const minimum = Number(years[1]!.replace(",", "."));
       const scope = matchingKeys(scopes, value);
@@ -166,7 +168,7 @@ export function automaticMatch(job: Job, profile?: Profile): AutoMatch {
       ["skill", "experience", "project"].includes(e.claim.category) && (!professional || e.claim.context === "professional"));
     const context = (claim: Claim) => claim.context === "academic" ? " El contexto acreditado es académico."
       : claim.context === "professional" ? " El contexto acreditado es profesional." : "";
-    const alternatives = quote.split(/\s+(?:or|o|u)\s+|\s*\/\s*/iu).map(part => concepts(part));
+    const alternatives = quote.replace(/\s+/gu, " ").split(/ (?:or|o|u) |\//iu).map(part => concepts(part.trim()));
     if (alternatives.length > 1 && alternatives.every(part => part.size) && !years && !wantedLanguages.length) {
       const supported = alternatives.find(part => [...part.keys()].every(key => skillEvidence(key)));
       const supportingClaims = supported && [...new Set([...supported.keys()].map(key => skillEvidence(key)!.claim))];
@@ -175,7 +177,7 @@ export function automaticMatch(job: Job, profile?: Profile): AutoMatch {
         supported ? "supported" : "unknown",
         supported ? "Una alternativa completa tiene evidencia aprobada." + (claim ? context(claim) : "") : "Falta confirmar una alternativa completa.",
         claim, false, [...new Set(alternatives.flatMap(part => [...part.keys()]))],
-        alternatives.map(part => [...part.keys()].sort().join("+")).sort().join("|"));
+        alternatives.map(part => [...part.keys()].sort(compareKeys).join("+")).sort(compareKeys).join("|"));
     } else if (!years) {
       for (const [key, label] of skills) {
         const supported = skillEvidence(key);
