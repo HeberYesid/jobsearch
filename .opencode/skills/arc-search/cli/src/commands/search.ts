@@ -23,7 +23,7 @@ function buildUrl(opts: SearchOpts): string {
 function jobAgeFilter(date: string | null, maxDays: number): boolean {
   if (!date || maxDays <= 0) return true
   const ts = Date.parse(date)
-  if (isNaN(ts)) return true
+  if (Number.isNaN(ts)) return true
   return (Date.now() - ts) / 86_400_000 <= maxDays
 }
 

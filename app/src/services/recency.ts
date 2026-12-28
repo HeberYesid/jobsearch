@@ -10,8 +10,8 @@ export function calendarDay(value: unknown): value is string {
 }
 
 export function zonedInstant(value: unknown): number {
-  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !calendarDay(value.slice(0, 10))) return NaN;
-  return value.slice(11, 13) === "24" ? NaN : Date.parse(value);
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) || !calendarDay(value.slice(0, 10))) return Number.NaN;
+  return value.slice(11, 13) === "24" ? Number.NaN : Date.parse(value);
 }
 
 function fact(value: unknown, record: MarketDateFields): JobDate | null {
@@ -84,5 +84,5 @@ export function vacancyDates(store: Store, selected?: readonly string[]): Map<st
 
 export function recencyTime(dates: JobDates | undefined, mode: Recency["mode"]): number {
   const fact = mode === "published" ? dates?.original_publication : dates?.first_detected;
-  return fact?.precision === "instant" ? zonedInstant(fact.value) : NaN;
+  return fact?.precision === "instant" ? zonedInstant(fact.value) : Number.NaN;
 }

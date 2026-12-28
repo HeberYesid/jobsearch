@@ -16,7 +16,7 @@ test("CLI sends structured commands to loopback and renders server results", asy
       });
       if (path === "/api/sources") return Response.json(["indeed", "linkedin"]);
       if (path === "/api/health") return Response.json({ error: { code: "BUSY", message: "Busy" } }, { status: 503 });
-      if (path === "/api/jobs") return Response.json({ items: [{ id: "a", title: "Engineer" }, { id: "b" }] });
+      if (path === "/api/jobs") return Response.json({ items: [{ id: "a", title: "Engineer\n\t\x1b" }, { id: "b" }] });
       return Response.json([]);
     },
   });
@@ -25,7 +25,7 @@ test("CLI sends structured commands to loopback and renders server results", asy
   const output = spyOn(console, "log").mockImplementation(() => {});
   try {
     await main(["jobs", "--format=table"]);
-    expect(output).toHaveBeenLastCalledWith("id\ttitle\na\tEngineer\nb\t");
+    expect(output).toHaveBeenLastCalledWith("id\ttitle\na\tEngineer\\u000a\\u0009\\u001b\nb\t");
     await main(["sources", "--format", "plain"]);
     expect(output).toHaveBeenLastCalledWith("indeed\nlinkedin");
     await main(["applications", "--format=table"]);

@@ -48,7 +48,7 @@ export function workableJobs(slug: string, payload: unknown): WorkableJob[] {
     // The widget emits one row per location for a single public shortcode.
     const order = { compatible: 0, unknown: 1, incompatible: 2 } as const;
     const selected = order[job.colombia_eligibility ?? "unknown"] < order[previous.colombia_eligibility ?? "unknown"] ? job : previous;
-    const allLocations = [...new Set([...(previous.location_restrictions ?? []), ...locations])].sort();
+    const allLocations = [...new Set([...(previous.location_restrictions ?? []), ...locations])].sort((a, b) => a.localeCompare(b));
     jobs.set(shortcode, { ...selected, location_restrictions: allLocations.slice(0, 20) });
   }
   return [...jobs.values()];

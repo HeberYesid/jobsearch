@@ -31,10 +31,10 @@ Los canales externos reciben datos públicos de las ofertas y el destino configu
 ## Ejecución con el PC apagado
 
 1. Prepara una máquina privada siempre encendida con Bun y las dependencias de `app/`. Configura tableros con **Revisar automáticamente**. Para trasladar una instalación, cierra el servicio y restaura una copia consistente del directorio de datos en un disco local del equipo. Elige un solo equipo como propietario activo.
-2. Programa esta ejecución cada minuto en el Programador de tareas de Windows o en cron. Sustituye las tres rutas por rutas absolutas. El proceso procesa el trabajo vencido, revisa como máximo un tablero por ejecución y termina.
+2. Programa esta ejecución cada minuto en el Programador de tareas de Windows o en cron. Usa rutas absolutas y configura JOBSEARCH_DATA_DIR en el entorno del programador con el mismo directorio privado que usa el servicio. Si antes pasabas la ruta como argumento, configura esta variable antes de actualizar. El argumento opcional solo se acepta si coincide con el directorio configurado o, sin la variable, con el predeterminado. El proceso procesa el trabajo vencido, revisa como máximo un tablero por ejecución y termina.
 
    ```text
-   /ruta/bun /ruta/jobsearch/app/src/background.ts /ruta/privada/datos
+   /ruta/bun /ruta/jobsearch/app/src/background.ts
    ```
 
 3. Usa una cuenta dedicada, directorio de datos privado y variables de entorno protegidas para los canales que habilites. Configura el programador para omitir una nueva instancia si la anterior sigue en curso. Si ya hay un servidor propietario activo en la misma máquina, la ejecución programada devuelve `already_running`. Puedes abrir la app en ese equipo para revisar su bandeja. Mantén el servidor ligado a loopback.

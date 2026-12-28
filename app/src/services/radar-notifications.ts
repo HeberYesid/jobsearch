@@ -21,7 +21,7 @@ export class RadarNotifications {
   private email() {
     const key = this.env.JOBSEARCH_RADAR_RESEND_KEY;
     const from = this.env.JOBSEARCH_RADAR_EMAIL_FROM, to = this.env.JOBSEARCH_RADAR_EMAIL_TO;
-    const address = /^[^\s,@<>]+@[^\s,@<>]+\.[^\s,@<>]+$/;
+    const address = /^[^\s,@<>]+@[^\s,@<>]+\.[^\s,@<>.]+$/;
     return key && /^[\w-]+$/.test(key) && from && to && address.test(from) && address.test(to) ? { key, from, to } : null;
   }
 
