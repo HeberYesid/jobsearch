@@ -4,7 +4,7 @@ const cli = process.argv[3] === "--cli";
 // The browser bundle runs in Playwright, outside the Bun test process.
 const browserModules = new Set([
   "application-analytics", "autofill", "automatic-matching", "client", "elements",
-  "market-settings", "market", "networking", "radar-desktop",
+  "market-settings", "market", "networking", "profile-steps", "radar-desktop",
 ].map(name => resolve("src/ui", name + ".ts")));
 const sources = new Set(Array.from(new Bun.Glob("src/**/*.ts").scanSync(), path => resolve(path))
   .filter(path => cli || !browserModules.has(path)));

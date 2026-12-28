@@ -237,6 +237,7 @@ jobs:
           echo "Cover class placeholders intact"
 
   sonar:
+    name: SonarQube (${{ github.event_name }})
     needs: [local-workspace, cli-test]
     if: vars.SONAR_PROJECT_KEY != '' && github.actor != 'dependabot[bot]' && (github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: ubuntu-24.04
