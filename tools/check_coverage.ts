@@ -2,7 +2,10 @@ import { basename, relative, resolve } from "node:path";
 
 const cli = process.argv[3] === "--cli";
 // The browser bundle runs in Playwright, outside the Bun test process.
-const browserModules = new Set(["client", "elements", "market-settings", "market"].map(name => resolve("src/ui", name + ".ts")));
+const browserModules = new Set([
+  "application-analytics", "autofill", "automatic-matching", "client", "elements",
+  "market-settings", "market", "networking", "radar-desktop",
+].map(name => resolve("src/ui", name + ".ts")));
 const sources = new Set(Array.from(new Bun.Glob("src/**/*.ts").scanSync(), path => resolve(path))
   .filter(path => cli || !browserModules.has(path)));
 if (!cli) sources.add(resolve("../tools/portal-runtime.ts"));

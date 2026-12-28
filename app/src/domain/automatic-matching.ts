@@ -73,7 +73,7 @@ export function automaticMatch(job: Job, profile?: Profile): AutoMatch {
   let citation: AutoRequirement["citation"] = { field: "title", quote: job.title, start: 0, end: job.title.length };
   let priority: Priority = "unclear";
   const seen = new Map<string, number>();
-  let recognized = false;
+  let recognized: boolean;
   const add = (category: Category, label: string, outcome: AutoRequirement["outcome"], reason: string, claim?: Claim, hard = false,
     keys?: string[], expression?: string) => {
     recognized = true;
