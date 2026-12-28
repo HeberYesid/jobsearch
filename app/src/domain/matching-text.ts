@@ -6,10 +6,10 @@ const required = /\b(?:required|mandatory|minimum|at least|must|obligatori[oa]s?
 const preferred = /\b(?:preferred|desirable|nice[ -]to[ -]have|bonus|a plus|deseables?|idealmente|valoramos|plus)\b/;
 const heading = /^(?:requisitos(?: (?:obligatorios|deseables))?|requirements|(?:preferred |minimum |basic )?qualifications|nice[ -]to[ -]have|responsibilities|benefits|responsabilidades|beneficios)\s*(?::|$)/;
 const nonRequirements = /^(?:responsibilities|benefits|responsabilidades|beneficios)/;
-const quantifiedExperience = /^(?:(?:at least|minimum(?: of)?|al menos|minimo(?: de)?)\s+)?\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+)?\s*\+?\s*(?:years?|anos)\b/;
+const quantifiedExperience = /^(?:(?:at least|minimum(?: of)?|al menos|minimo(?: de)?)\s+)?\d+(?:[.,]\d+)?(?:\s*[-–]\s*\d+)?\s*(?:\+\s*)?(?:years?|anos)\b/;
 const negated = /\b(?:not (?:required|mandatory|necessary|needed)|no (?:es )?(?:necesari[oa]|obligatori[oa]|requerid[oa])|no se requiere[n]?|no\b.*?\brequired|sin experiencia|without experience)\b/;
-const contrast = /\s*(?:,\s*|\s+)(?:pero|sino(?: que)?|but|however|aunque)\s+/iu;
-const requirementBoundary = /,\s*(?=(?:preferred|desirable|deseables?|requisitos?|required)\s*:)|\s+(?:and|y)\s+(?=(?:(?:at least|minimum(?: of)?|al menos|minimo(?: de)?)\s+)?\d+[.,]?\d*\+?\s*(?:years?|años)\b)/iu;
+const contrast = /(?:,\s*|(?<!\s)\s+)(?:pero|sino(?: que)?|but|however|aunque)\s+/iu;
+const requirementBoundary = /,\s*(?=(?:preferred|desirable|deseables?|requisitos?|required)\s*:)|(?<!\s)\s+(?:and|y)\s+(?=(?:(?:at least|minimum(?: of)?|al menos|minimo(?: de)?)\s+)?\d+(?:[.,]\d*)?\+?\s*(?:years?|años)\b)/iu;
 
 export function* requirementClauses(text: string) {
   let section: Priority = "unclear";

@@ -21,8 +21,11 @@ export class RadarNotifications {
   private email() {
     const key = this.env.JOBSEARCH_RADAR_RESEND_KEY;
     const from = this.env.JOBSEARCH_RADAR_EMAIL_FROM, to = this.env.JOBSEARCH_RADAR_EMAIL_TO;
-    const address = /^[^\s,@<>]+@[^\s,@<>]+\.[^\s,@<>]+$/;
-    return key && /^[\w-]+$/.test(key) && from && to && address.test(from) && address.test(to) ? { key, from, to } : null;
+    const validAddress = (value: string) => {
+      const domain = value.slice(value.indexOf("@") + 1);
+      return /^[^\s,@<>]+@[^\s,@<>]+$/.test(value) && domain.slice(1, -1).includes(".");
+    };
+    return key && /^[\w-]+$/.test(key) && from && to && validAddress(from) && validAddress(to) ? { key, from, to } : null;
   }
 
   settings() {
