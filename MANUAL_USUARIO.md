@@ -59,11 +59,11 @@ también explica cómo elegir un puerto o separar los datos para una prueba.
 
 ## 5. Primer recorrido recomendado
 
-1. Abre **Mi perfil**.
-2. Lee la conciliación de fuentes y revisa las discrepancias pendientes.
-3. Aprueba solo contactos y afirmaciones que puedas defender en una entrevista.
-4. Abre **Vacantes** y pega una publicación completa.
-5. Registra los requisitos uno por uno y revisa inventario, interpretación y objetivo.
+1. En **Vacantes**, elige **Abrir mi perfil**. También puedes empezar por una oferta.
+2. Describe una habilidad o proyecto y añade una fuente.
+3. Revisa el texto y aprueba solo lo que puedas defender en una entrevista.
+4. En **Vacantes**, pega una publicación completa o elige **Buscar oportunidades**.
+5. Abre **Comparar con mi perfil** y selecciona las frases relevantes.
 6. Evalúa la vacante con el perfil actual.
 7. En **Postulaciones**, prepara el contenido y registra un siguiente paso.
 8. Revisa el texto antes de guardar una versión.
@@ -78,19 +78,11 @@ En **Mi perfil**, usa **Revisar archivos existentes del perfil** para consultar 
 
 La conciliación puede señalar diferencias entre el CV y un proyecto observado, experiencia que necesita evidencia autorizada, niveles de idioma que no deben equipararse o preferencias de cargo que aún no están confirmadas.
 
-### Guardar una afirmación
+### Añadir a mi perfil
 
-Abre **Añadir una afirmación y su evidencia** y completa:
-
-- tipo: habilidad, proyecto, formación, idioma, experiencia, preferencia u otra categoría disponible;
-- redacción en español;
-- redacción en inglés solo si existe una versión sustentada;
-- contexto: académico, personal, profesional o colaborativo;
-- contribución concreta;
-- nivel de idioma o años profesionales solo cuando estén sustentados;
-- fuente, ubicación y extracto mínimo;
-- qué se comprobó;
-- límites, discrepancias y puntos por confirmar.
+1. **Describe tu experiencia**. Elige el tipo y el contexto. Escribe en español, en inglés o en ambos idiomas y explica tu aporte. Solo aparecen los campos de nivel o años que correspondan.
+2. **Indica cómo comprobarla**. Añade la fuente, dónde encontrar el fragmento y las líneas que respaldan tu experiencia.
+3. **Revisa y guarda**. Usa **Anterior** para corregir datos. Si cambias el contenido, vuelve a aprobar los textos. Con **Guardar en mi perfil** puedes dejar un borrador sin aprobar.
 
 Autoriza guardar el extracto y aprueba por separado la redacción en cada idioma que quieras usar. Puedes dejar otra redacción pendiente. Las notas internas se conservan en el perfil y no se incluyen en el texto ni en el PDF de un documento nuevo. Si el empleador necesita una aclaración, inclúyela en la redacción que apruebas. La aplicación conserva las versiones anteriores.
 
@@ -128,7 +120,7 @@ En la ficha, pulsa **Buscar contacto**. Si el texto guardado publica un correo p
 
 ### Revisar requisitos
 
-Selecciona la vacante y abre **Preparar comparación requisito por requisito**. Para cada requisito, copia el texto exacto, indica su ubicación, elige categoría y prioridad, selecciona el resultado de comparación, vincula una afirmación cuando corresponda y escribe la justificación y el alcance de la evidencia. Si una cita no aparece en la publicación, corrígela antes de evaluar. Registra país, modalidad, idioma o años solo si la publicación los exige.
+Selecciona la vacante y abre **Comparar con mi perfil**. Si hay frases detectadas, elige una para completar la cita, la línea, la categoría y la prioridad. Comprueba los datos, revisa la evidencia sugerida y explica tu decisión. Usa **Añadir requisito** para incluir condiciones que falten. Revisa la publicación completa antes de confirmar la lista.
 
 Pulsa **Revisar lista antes de evaluar**. Revisa la lista que te muestra la app, marca las confirmaciones que correspondan y pulsa **Evaluar esta lista**. Si cambias el borrador, vuelve a guardar y revisar la lista. Las propuestas del asistente también se evalúan desde la lista guardada. Si una condición obligatoria no está sustentada o la lista está incompleta, la app no recomienda automáticamente.
 

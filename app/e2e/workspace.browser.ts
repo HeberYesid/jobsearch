@@ -49,6 +49,31 @@ async function saveVacancy(page: Page, title: string, posting: string, source?: 
   await expect(page.locator("#status")).toHaveText("Vacante guardada con su texto original.");
 }
 
+test("Buscar permite corregir las fuentes y recuperarse de una consulta fallida", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Buscar", exact: true }).click();
+  await page.getByText(/Elegir fuentes ·/).click();
+  await page.getByRole("button", { name: "Quitar selección" }).click();
+  const search = page.getByRole("button", { name: "Buscar oportunidades" });
+  await search.click();
+  await expect(page.locator("#status")).toContainText("Selecciona al menos una fuente");
+  await page.getByRole("checkbox", { name: "Remotive", exact: true }).check();
+  await page.route("**/api/search-runs", route => route.abort());
+  await search.click();
+  await expect(page.getByText(/Consultando las fuentes/)).toHaveCount(0);
+  await expect(page.locator("main .field-error:visible")).toHaveCount(1);
+  await expect(search).toBeEnabled();
+});
+
+test("Resultados sin envíos conserva el informe bajo demanda", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Resultados", exact: true }).click();
+  await expect(page.getByText("Aún no hay envíos registrados")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Informe semanal" })).toBeHidden();
+  await page.getByText(/Ver conteos/).click();
+  await expect(page.getByRole("heading", { name: "Informe semanal" })).toBeVisible();
+});
+
 test("Hoy muestra pendientes y abre la vacante seleccionada", async ({ page }) => {
   await page.goto("/");
   const today = page.getByRole("button", { name: "Hoy", exact: true });
@@ -88,6 +113,7 @@ test("una vacante conecta la coincidencia, los contactos y la preparación con e
   await navigate("search");
   await expect(page.getByText(/tableros públicos de Ashby, Greenhouse, Lever y Workable/)).toBeVisible();
   await navigate("outcomes");
+  await page.getByText(/Ver conteos/).click();
   await expect(page.getByRole("heading", { name: "Informe semanal" })).toBeVisible();
   expect(errors).toEqual([]);
 });
@@ -140,6 +166,46 @@ test("Networking revisa el borrador, conserva la fuente y abre directamente el s
   expect(outbound).toEqual([]);
 });
 
+test("primer uso en móvil permite corregir, guardar un borrador y volver a la oferta", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Empieza tu búsqueda" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Abrir mi perfil" })).toBeVisible();
+  await saveVacancy(page, "Oferta de prueba", "Se requiere Python.");
+  await page.getByRole("button", { name: "Crear mi perfil para comparar" }).click();
+  const profile = page.getByRole("form", { name: "Información del perfil" });
+  const next = profile.getByRole("button", { name: "Continuar" });
+  await next.click();
+  await expect(profile.getByLabel("Redacción en español", { exact: true })).toBeFocused();
+  await profile.getByLabel("Redacción en inglés", { exact: true }).fill("Synthetic test project");
+  await profile.getByLabel(/Tu contribución/).fill("Synthetic example");
+  await next.click();
+  await profile.getByLabel(/Documento o fuente/).fill("Fuente de prueba");
+  await profile.getByLabel(/En qué parte aparece/).fill("Página 1");
+  await profile.getByLabel(/Fragmento que lo demuestra/).fill("Synthetic test project");
+  await next.click();
+  await expect(profile.getByText(/Para usar este texto en documentos/)).toBeVisible();
+  const consent = profile.getByRole("checkbox", { name: /en inglés/ });
+  await consent.check();
+  await profile.getByRole("button", { name: "Anterior" }).click();
+  await profile.getByLabel(/En qué parte aparece/).fill("Página 2");
+  await next.click();
+  await expect(consent).not.toBeChecked();
+  await expect(profile.getByText(/Fuente de prueba · Página 2/)).toBeVisible();
+  await profile.getByRole("button", { name: "Guardar en mi perfil" }).click();
+  await expect(page.locator("#status")).toContainText("Borrador guardado");
+  await page.getByRole("button", { name: "Editar", exact: true }).click();
+  await expect(profile.getByLabel("Redacción en inglés", { exact: true })).toHaveValue("Synthetic test project");
+  await page.getByRole("button", { name: "Volver a la vacante", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Oferta de prueba", exact: true })).toBeVisible();
+  await page.getByText("Comparar con mi perfil", { exact: true }).click();
+  await page.getByRole("button", { name: "Añadir requisito", exact: true }).click();
+  await page.getByLabel("Categoría", { exact: true }).selectOption("professional_experience");
+  await expect(page.getByLabel(/Años profesionales mínimos/)).toBeVisible();
+  await expect(page.getByLabel(/Países permitidos/)).toBeHidden();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
 test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante", async ({ page }) => {
   const title = "Práctica backend de prueba";
   const quote = "Se requiere Python.";
@@ -147,17 +213,18 @@ test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante"
   const status = page.locator("#status");
   await page.goto("/");
   await page.getByRole("button", { name: "Mi perfil", exact: true }).click();
-  await page.getByText("Añadir una afirmación y su evidencia", { exact: true }).click();
-  const profile = page.getByRole("form", { name: "Añadir afirmación con evidencia" });
+  const profile = page.getByRole("form", { name: "Información del perfil" });
   await profile.getByLabel("Redacción en español", { exact: true }).fill(wording);
   await profile.getByLabel("Contexto", { exact: true }).selectOption({ label: "Académico" });
   await profile.getByLabel("Tu contribución concreta (obligatorio)").fill("Implementé los endpoints de la API.");
+  await profile.getByRole("button", { name: "Continuar" }).click();
   await profile.getByLabel("Documento o fuente (obligatorio)").fill("Proyecto ficticio");
-  await profile.getByLabel("Párrafo, archivo, commit o respuesta fechada (obligatorio)").fill("Informe, página 2");
-  await profile.getByLabel("Extracto mínimo de evidencia (obligatorio)").fill(wording);
+  await profile.getByLabel(/En qué parte aparece/).fill("Informe, página 2");
+  await profile.getByLabel(/Fragmento que lo demuestra/).fill(wording);
   await profile.getByLabel("Autorizo conservar este extracto en el almacenamiento privado local.").check();
+  await profile.getByRole("button", { name: "Continuar" }).click();
   await profile.getByLabel("Confirmo mi contribución y apruebo esta redacción en español.").check();
-  await profile.getByRole("button", { name: "Guardar nueva versión del perfil" }).click();
+  await profile.getByRole("button", { name: "Guardar en mi perfil" }).click();
   await expect(status).toContainText("Nueva versión guardada");
   await page.locator('button[data-view="applications"]').click();
   await expect(page.getByText(/Banco de respuestas frecuentes/)).toBeVisible();
@@ -166,16 +233,19 @@ test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante"
   await saveVacancy(page, title, `${quote} Se aceptan proyectos académicos.`);
   // El panel de habilidades tiene su propio aviso y puede coexistir con el general.
   await page.getByText("Ver habilidades y frases de respaldo", { exact: true }).click();
-  await page.getByText("Preparar comparación requisito por requisito", { exact: true }).click();
-  await page.getByRole("button", { name: "Añadir requisito", exact: true }).click();
+  await page.getByText("Comparar con mi perfil", { exact: true }).click();
+  await page.getByRole("button", { name: /Añadir · .*Python/i }).first().click();
   const requirement = page.getByRole("group", { name: "Requisito de la publicación" });
   const requirementText = requirement.getByLabel("Texto exacto del requisito (obligatorio)");
   const locator = requirement.getByLabel("Párrafo o ubicación en la publicación (obligatorio)");
+  await expect(requirementText).toHaveValue(/Python/);
+  await expect(locator).toHaveValue("Línea 1");
+  await expect(requirement.getByLabel(/Años profesionales/)).toBeHidden();
   await requirementText.fill("Se requiere Python y COBOL.");
   await locator.fill("Primera frase");
   await requirement.getByLabel("Resultado propuesto de la comparación").selectOption({ label: "Sustentado" });
-  await requirement.getByLabel("Afirmación del perfil que lo sustenta").selectOption({ label: wording });
-  await requirement.getByLabel("Justificación y alcance de la evidencia (obligatorio)").fill("El proyecto sustenta la habilidad solicitada.");
+  await requirement.getByLabel("Evidencia de tu perfil").selectOption({ label: wording });
+  await requirement.getByLabel(/Por qué elegiste este resultado/).fill("El proyecto sustenta la habilidad solicitada.");
   const reviewList = page.getByRole("button", { name: "Revisar lista antes de evaluar" });
   const reviewHeading = page.getByRole("heading", { name: "Revisa esta lista guardada" });
   const evaluate = page.getByRole("button", { name: "Evaluar esta lista" });
@@ -271,6 +341,7 @@ test("guardar criterios de búsqueda muestra el nombre antes de hacer la solicit
   await page.getByRole("button", { name: "Buscar", exact: true }).click();
   const location = page.getByLabel("Ubicación (por ejemplo Remote)");
   const linkedIn = page.getByRole("checkbox", { name: "LinkedIn Requiere permiso" });
+  await page.getByText(/Elegir fuentes ·/).click();
   await expect(location).toBeHidden();
   await linkedIn.check();
   await expect(location).toBeVisible();
