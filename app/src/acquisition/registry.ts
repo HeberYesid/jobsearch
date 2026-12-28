@@ -60,11 +60,11 @@ export const ashbyBoardPolicy = {
   board_daily_attempts: 24, board_cooldown_ms: 3_600_000,
 } as const satisfies SourceDefinition & { board_daily_attempts: number; board_cooldown_ms: number };
 
-function companyBoard<I extends string>(id: I, company: string, provider: "Ashby" | "Greenhouse" | "Lever", slug: string) {
+export function companyBoard<I extends string>(id: I, company: string, provider: "Ashby" | "Greenhouse" | "Lever", slug: string, eu = false) {
   const api = {
     Ashby: [ashbyBoardPolicy.endpoint + slug, ashbyBoardPolicy.policy_url],
     Greenhouse: [`https://boards-api.greenhouse.io/v1/boards/${slug}/jobs?content=true`, "https://docs.greenhouse.io/job-board.html"],
-    Lever: [`https://api.lever.co/v0/postings/${slug}?mode=json`, "https://github.com/lever/postings-api"],
+    Lever: [`https://api.${eu ? "eu." : ""}lever.co/v0/postings/${slug}?mode=json`, "https://github.com/lever/postings-api"],
   } as const;
   const [endpoint, policy_url] = api[provider];
   return { ...base, id, company, provider, slug, name: `${company} · ${provider}`, mode: "public_api", state: "admitted",

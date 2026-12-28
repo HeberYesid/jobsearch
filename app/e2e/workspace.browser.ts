@@ -69,6 +69,77 @@ test("Hoy muestra pendientes y abre la vacante seleccionada", async ({ page }) =
   await expect(page.locator("#job-detail h2")).toHaveText("Backend de prueba");
 });
 
+test("una vacante conecta la coincidencia, los contactos y la preparación con el resto de vistas", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  const navigate = (view: string) => page.locator(`button[data-view="${view}"]`).click();
+  const title = "Backend remoto de prueba";
+  await page.goto("/");
+  await saveVacancy(page, title, "Se requiere Python. Trabajo remoto.");
+  await expect(page.getByRole("heading", { name: "Coincidencia automática" })).toBeVisible();
+  await page.getByRole("button", { name: "Networking de la vacante" }).click();
+  await expect(page.getByRole("heading", { name: new RegExp(title) })).toBeVisible();
+  await expect(page.getByText("Añadir contacto", { exact: true })).toBeVisible();
+  await navigate("today");
+  await page.getByRole("button", { name: "Revisar vacante" }).click();
+  await page.getByRole("button", { name: "Preparar postulación" }).click();
+  await page.getByText("Documentos, historial y avances", { exact: true }).click();
+  await expect(page.getByText("Preparar formulario externo", { exact: true })).toBeVisible();
+  await navigate("search");
+  await expect(page.getByText(/tableros públicos de Ashby, Greenhouse, Lever y Workable/)).toBeVisible();
+  await navigate("outcomes");
+  await expect(page.getByRole("heading", { name: "Informe semanal" })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("Networking revisa el borrador, conserva la fuente y abre directamente el seguimiento desde Hoy", async ({ page, request }) => {
+  const claim = "Implementé una API para un proyecto académico.";
+  const profile = await request.post("/api/profile/versions", { headers: { "idempotency-key": crypto.randomUUID() }, data: {
+    approved: true, source_summary: "Perfil sintético", preferences: {},
+    evidence: [{ id: "proof", kind: "fixture", reference: "Prueba", locator: "1", excerpt: claim, retain_approved: true }],
+    claims: [{ id: "project", category: "project", context: "academic", contribution: "Implementé la API",
+      status: "confirmed", evidence_status: "declared", evidence_ids: ["proof"], variants: { es: claim }, approved_languages: ["es"] }],
+  } });
+  expect(profile.status()).toBe(201);
+  const outbound: string[] = [];
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1:)/, async route => {
+    outbound.push(route.request().url());
+    await route.abort();
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Networking", exact: true }).click();
+  await page.getByText("Añadir contacto", { exact: true }).click();
+  await page.getByLabel("Nombre", { exact: true }).fill("Persona ficticia");
+  await page.getByLabel("Empresa", { exact: true }).fill("Empresa de prueba");
+  await page.getByText("Procedencia del contacto", { exact: true }).click();
+  await page.getByLabel("Enlace de la fuente pública").fill("https://networking.example/team");
+  await page.getByLabel("Fragmento de la fuente pública").fill("Persona ficticia, equipo de la Empresa de prueba.");
+  await page.getByLabel("Siguiente paso", { exact: true }).fill("Revisar el borrador");
+  await page.getByLabel("Recordatorio (hora de Bogotá)").fill("2020-01-02T09:00");
+  await page.getByRole("button", { name: "Guardar contacto" }).click();
+  const card = page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Persona ficticia" }) });
+  await expect(card.getByRole("link", { name: "Fuente pública registrada" })).toHaveAttribute("href", "https://networking.example/team");
+  await card.getByText("Borradores de contacto").click();
+  const copy = card.getByRole("button", { name: "Copiar borrador" });
+  const draft = card.getByLabel("Borrador", { exact: true });
+  await card.getByLabel("Proyecto o habilidad aprobada").selectOption("project");
+  await expect(draft).toHaveValue(new RegExp(claim));
+  await expect(copy).toBeDisabled();
+  await card.getByLabel("Revisé este borrador").check();
+  await expect(copy).toBeEnabled();
+  await draft.fill("Borrador modificado.");
+  await expect(copy).toBeDisabled();
+  await card.getByLabel("Idioma").selectOption("en");
+  await expect(draft).toHaveValue(/^Hi Persona ficticia,/);
+  await expect(card.getByLabel("Proyecto o habilidad aprobada")).toHaveText("Sin afirmaciones aprobadas en este idioma");
+  await page.reload();
+  await page.getByRole("button", { name: "Hoy", exact: true }).click();
+  await page.getByRole("button", { name: "Abrir contacto · Persona ficticia" }).click();
+  await expect(card).toBeFocused();
+  await expect(card.getByText("Siguiente paso · Revisar el borrador")).toBeVisible();
+  expect(outbound).toEqual([]);
+});
+
 test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante", async ({ page }) => {
   const title = "Práctica backend de prueba";
   const quote = "Se requiere Python.";
@@ -88,6 +159,8 @@ test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante"
   await profile.getByLabel("Confirmo mi contribución y apruebo esta redacción en español.").check();
   await profile.getByRole("button", { name: "Guardar nueva versión del perfil" }).click();
   await expect(status).toContainText("Nueva versión guardada");
+  await page.locator('button[data-view="applications"]').click();
+  await expect(page.getByText(/Banco de respuestas frecuentes/)).toBeVisible();
 
   await page.getByRole("button", { name: "Vacantes", exact: true }).click();
   await saveVacancy(page, title, `${quote} Se aceptan proyectos académicos.`);
@@ -245,4 +318,50 @@ test("Mercado avisa de la muestra limitada en meses con y sin ofertas", async ({
   await page.getByLabel("Mes", { exact: true }).selectOption(posted.slice(0, 7));
   await expect(page.getByText("Muestra: 1 oferta", { exact: true })).toBeVisible();
   await expect(notice).toBeVisible();
+});
+
+test("Resultados compara periodos con teclado y muestra los datos del grafico en una tabla", async ({ page, request }) => {
+  async function post(path: string, data: object) {
+    const response = await request.post("/api/" + path, {
+      data, headers: { "idempotency-key": crypto.randomUUID() },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    return await response.json() as { id: string };
+  }
+
+  for (const month of ["01", "02"]) {
+    for (let index = 0; index < 5; index++) {
+      const job = await post("jobs", { title: "Backend " + month + "-" + index, text: "Python y Docker", language: "es", work_mode: "remote" });
+      const application = await post("applications", { vacancy_id: job.id });
+      await post("applications/" + application.id + "/events", {
+        type: "submitted", key: "send", asserted_completed: true, occurred_at: "2026-" + month + "-10T05:00:00Z",
+      });
+      if (month === "02") await post("applications/" + application.id + "/events", {
+        type: "interview", key: "interview", notes: "Fixture", occurred_at: "2026-02-11T05:00:00Z",
+      });
+    }
+  }
+
+  // The form must interpret the entered values in Bogotá even on a device elsewhere.
+  await page.goto("/");
+  await page.getByRole("button", { name: "Resultados", exact: true }).click();
+  await page.getByLabel(/Envíos desde/).fill("2026-01-01T00:00");
+  await page.getByLabel(/Envíos hasta/).fill("2026-03-01T00:00");
+  await page.getByRole("button", { name: "Actualizar informe" }).click();
+  const chart = page.getByRole("group", { name: "Configurar gráfico" });
+  const period = chart.getByRole("combobox", { name: "Frecuencia" });
+  await period.press("ArrowDown");
+  await expect(period).toHaveValue("month");
+  const metric = chart.getByRole("combobox", { name: "Métrica" });
+  await metric.press("ArrowDown");
+  await expect(metric).toHaveValue("rate");
+  await expect(page.getByText("2026-02-01 a 2026-02-28 · 100 %", { exact: true })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: "100 puntos porcentuales" })).toBeVisible();
+
+  await expect(page.getByRole("listitem").filter({ hasText: "2026-02-01 a 2026-02-28" }).locator(".analytics-bar")).toBeVisible();
+  const table = page.getByRole("table", { name: "Datos por periodo" });
+  await expect(table.getByRole("row").filter({ hasText: "2026-01-01 a 2026-01-31" })).toContainText("0/5");
+  await expect(table.getByRole("row").filter({ hasText: "2026-02-01 a 2026-02-28" })).toContainText("5/5");
+  await page.locator("summary").filter({ hasText: "Por tecnología mencionada" }).click();
+  await expect(page.getByRole("rowheader", { name: "Docker", exact: true })).toBeVisible();
 });

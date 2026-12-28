@@ -1,3 +1,4 @@
+import { jobMatch } from "./automatic-matching";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AppError, array, choice, hash, id, identifier, instant, now, object, safeUrl, strings, text } from "../contracts";
@@ -13,7 +14,7 @@ import { recencyTime, vacancyDates, type Recency } from "./recency";
 
 /** Domain boundary shared by HTTP, UI and future loopback CLI clients. */
 export class Workspace {
-  constructor(readonly store: Store, private clock = Date.now) {}
+  constructor(readonly store: Store, readonly clock = Date.now) {}
   contact() { return this.store.list<Contact>("candidate_contact").at(-1) ?? null; }
   saveContact(value: unknown): Contact {
     const input = object(value);
@@ -181,14 +182,26 @@ export class Workspace {
     if (type === "submitted" && ["submitted", "interview", "offer", "rejected"].includes(a.stage)) throw new AppError("ALREADY_SUBMITTED", "El envío ya está registrado.", 409);
     if (["saved", "preparing", "ready_for_review", "ready_to_submit"].includes(type) && ["submitted", "interview", "offer", "rejected", "withdrawn", "closed_without_submission"].includes(a.stage)) throw new AppError("INVALID_TRANSITION");
     const artifactIds = type === "submitted" ? strings(input.artifact_ids ?? []) : [];
-    if (artifactIds.some(aid => this.store.get("artifact", aid)?.application_id !== a.id)) throw new AppError("INVALID_SUBMISSION_ARTIFACT");
+    const submittedArtifacts = artifactIds.map(aid => this.store.get("artifact", aid));
+    if (submittedArtifacts.some(artifact => artifact?.application_id !== a.id)) throw new AppError("INVALID_SUBMISSION_ARTIFACT");
+    const externalCvVersion = type === "submitted" ? text(input.external_cv_version, "external_cv_version", true, 100).trim().normalize("NFC") : "";
+    if (externalCvVersion && submittedArtifacts.some(artifact => artifact?.kind === "cv")) {
+      throw new AppError("SUBMISSION_CV_CONFLICT", "Selecciona el CV guardado o indica la versión externa que enviaste.");
+    }
+    // Preserve the original evidence when re-recording a corrected submission.
+    const priorSubmission = type === "submitted" ? this.timeline(a.id).findLast(e => e.type === "submitted") : undefined;
+    const match = type === "submitted" && !priorSubmission ? jobMatch(this, a.vacancy_id).match : undefined;
+    const submissionMatch = match ? {
+      score: match.score, profile_version: match.profile_version, observation_id: match.observation_id,
+    } : priorSubmission?.submission_match ?? null;
     const event: ApplicationEvent = {
       id: id(), application_id: a.id, type, key, input_hash: hash(input), actor: "candidate",
       occurred_at: input.occurred_at ? instant(input.occurred_at) : now(), recorded_at: now(),
       notes: text(input.notes, "notes", true), evidence: text(input.evidence, "evidence", true) || null,
       ...(type === "correction" ? { corrects_event_id: text(input.corrects_event_id, "corrects_event_id") } : {}),
       ...(type === "next_action" ? { due_at: input.due_at ? instant(input.due_at) : null } : {}),
-      ...(type === "submitted" ? { artifact_ids: [...new Set(artifactIds)], job_observation_id: this.job(a.vacancy_id).observation_id, profile_version: this.store.list("profile").at(-1)?.id ?? null } : {}),
+      ...(type === "submitted" ? { artifact_ids: [...new Set(artifactIds)], job_observation_id: priorSubmission?.job_observation_id ?? match?.observation_id ?? a.observation_id, profile_version: priorSubmission ? priorSubmission.profile_version ?? null : this.store.list("profile").at(-1)?.id ?? null, submission_match: submissionMatch } : {}),
+      ...(externalCvVersion ? { external_cv_version: externalCvVersion } : {}),
     };
     if (type === "next_action") { a.next_action = text(input.notes, "next_action"); a.due_at = input.due_at ? instant(input.due_at) : null; }
     if ((stages as readonly string[]).includes(type)) a.stage = type as Stage;
@@ -281,8 +294,9 @@ export class Workspace {
     const expiresRaw = text(input.expires_at, "expires_at", true, 40) || null;
     if (expiresRaw && (!/^\d{4}-\d{2}-\d{2}(T.*)?$/.test(expiresRaw) || !Number.isFinite(Date.parse(expiresRaw)))) throw new AppError("INVALID_DATE");
     const ashby = !!provenance && ["ashby", "kiwi", "katapult", "latamcent"].includes(provenance.source) && input.publication_basis === "latest";
-    const expires = expiresRaw ? instant(expiresRaw) : ashby ? existing?.expires_at ?? null : null;
-    const verification = ashby && (existing?.verification === "closed_observed" || existing?.verification === "unavailable")
+    const watched = !!provenance && ["greenhouse", "lever", "lever-eu", "workable"].includes(provenance.source);
+    const expires = expiresRaw ? instant(expiresRaw) : (ashby || watched) ? existing?.expires_at ?? null : null;
+    const verification = (ashby || watched) && (existing?.verification === "closed_observed" || existing?.verification === "unavailable")
       ? existing.verification : provenance ? "observed_in_source" : "unverified";
     const listField = (value: unknown, name: string) => {
       if (value === undefined || value === null) return [];
@@ -303,8 +317,10 @@ export class Workspace {
       timezone_restrictions: listField(input.timezone_restrictions, "timezone_restrictions"),
       attribution: text(input.attribution, "attribution", true, 500) || null,
       ...(provenance ? { source_record_id: provenance.recordId, source_snapshot_id: provenance.snapshotId, fetched_at: provenance.fetchedAt } : {}),
-      ...(provenance && ["himalayas", "caseware", "jeeves"].includes(provenance.source) && input.work_mode ? { work_mode: choice(input.work_mode, ["remote", "hybrid", "onsite"] as const) } : {}),
-      ...(ashby ? { publication_basis: "latest" as const,
+      ...(((!provenance && ["remote", "hybrid", "onsite"].some(mode => mode === input.work_mode)) ||
+        provenance && ["himalayas", "caseware", "jeeves"].includes(provenance.source) && input.work_mode) ? { work_mode: choice(input.work_mode, ["remote", "hybrid", "onsite"] as const) } : {}),
+      ...(ashby || provenance?.source === "workable" ? { publication_basis: "latest" as const } : {}),
+      ...(ashby || watched ? {
         work_mode: input.work_mode === undefined ? undefined : choice(input.work_mode, ["remote", "hybrid", "onsite"] as const),
         colombia_eligibility: choice(input.colombia_eligibility, ["compatible", "incompatible", "unknown"] as const) } : {}),
       canonical_id: existing?.canonical_id ?? null,

@@ -1,6 +1,7 @@
 import { AppError, array, object, safeUrl, text } from "../contracts";
 import { guardPosting } from "../services/posting-guard";
 import type { SourceJob } from "./adapters";
+import { boardSalary } from "./board-salary";
 
 function iso(value: unknown, epochUnit = 1): string | null {
   const time = typeof value === "number" ? value * epochUnit : typeof value === "string" ? Date.parse(value) : NaN;
@@ -23,9 +24,9 @@ export function companyJobs(provider: "Greenhouse" | "Lever", company: string, p
     const location = text(greenhouse ? object(row.location ?? {}).name : category.location, "location", true) || null;
     const sourceId = typeof row.id === "number" && Number.isSafeInteger(row.id) ? String(row.id) : text(row.id, "source id");
     return { source_id: sourceId, title, company, url, apply_url: greenhouse ? url : safeUrl(row.applyUrl, true),
-      text: description || title, location, salary: null, posted_at: iso(greenhouse ? row.first_published : row.createdAt),
+      text: description || title, location, salary: boardSalary(row.salaryRange ?? row.salary, [description, row.salaryDescriptionPlain].filter(Boolean).join("\n")), posted_at: iso(greenhouse ? row.first_published : row.createdAt),
       expires_at: iso(row.application_deadline), language: /\b(requisitos|responsabilidades|desarrollador[a]?)\b/i.test(title + " " + description) ? "es" : "en",
-      work_mode: ["remote", "hybrid", "onsite"].includes(String(row.workplaceType)) ? row.workplaceType : undefined,
+      work_mode: row.workplaceType === "remote" || row.workplaceType === "hybrid" || row.workplaceType === "onsite" ? row.workplaceType : undefined,
       raw: row };
   });
 }

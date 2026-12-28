@@ -10,6 +10,7 @@ import { disabledSources } from "../acquisition/registry";
 import type { Schedules } from "../services/schedules";
 import { Documents } from "../services/documents";
 import { outcomes, qualityReport } from "../services/outcomes";
+import { applicationAnalytics } from "../services/application-analytics";
 import { renderPdf, type RenderReport } from "../services/pdf";
 import type { Store } from "../storage/database";
 import { parseSearchRequest } from "../services/search-contract";
@@ -18,9 +19,13 @@ import { reportModel, renderReportHtml } from "../services/report";
 import { marketEvidence, marketJobSkills, marketReport } from "../services/market";
 import type { MarketCollection } from "../services/market-collection";
 import type { WatchedBoards } from "../services/watched-boards";
+import { radarCatalog } from "../services/radar-catalog";
 import { hiringContact } from "../services/hiring-contacts";
+import { jobMatch, setMatchDisposition } from "../services/automatic-matching";
 import { todayInbox } from "../services/today";
+import { Networking } from "../services/networking";
 import { dailyDigest } from "../services/daily-digest";
+import { authorize, bank, extensionOrigin, redeem, redemptionPath, updateBank } from "../services/autofill";
 
 const pendingRequests = new WeakMap<Store, Map<string, { hash: string; path: string; promise: Promise<unknown> }>>();
 
@@ -55,7 +60,12 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
   let errorInput: Record<string, unknown> | undefined;
   try {
     if (request.method === "GET") {
-      if (path === "/api/today") return json({ items: todayInbox(w), digest: dailyDigest(w) });
+      if (path === "/api/networking") return json(new Networking(w).overview(url.searchParams.get("vacancy_id")));
+      if (path === "/api/today") {
+        const asOf = Date.now();
+        return json({ items: todayInbox(w, asOf), digest: dailyDigest(w), networking_reminders: new Networking(w).reminders(asOf) });
+      }
+      if (path === "/api/autofill/bank") return json(bank(w));
       if (path === "/api/health") return json({ status: "ready", schema_version: 1 });
       if (path === "/api/market/settings") return json(market.settings());
       if (path === "/api/market" || path === "/api/market/evidence") {
@@ -74,9 +84,17 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (path === "/api/sources") return json({ admitted: search.status(), disabled: disabledSources });
       if (path === "/api/schedules") return json(schedules.list());
       if (path === "/api/watched-boards") return json(boards.list());
+      if (path === "/api/radar/catalog") return json(radarCatalog);
+      if (path === "/api/radar/notifications") return json(boards.notifications.settings());
       if (path === "/api/job-alerts") return json(boards.alerts());
       if (path === "/api/search-presets") return json(search.presets());
-      if (path === "/api/outcomes") return json(outcomes(w, { ...(url.searchParams.has("from") ? { from: url.searchParams.get("from") } : {}), ...(url.searchParams.has("to") ? { to: url.searchParams.get("to") } : {}), maturity_days: Number(url.searchParams.get("maturity_days") ?? 14) }));
+      if (path === "/api/outcomes") {
+        const report = outcomes(w, {
+          from: url.searchParams.get("from"), to: url.searchParams.get("to"),
+          maturity_days: Number(url.searchParams.get("maturity_days") ?? 14),
+        });
+        return json(url.searchParams.get("analytics") === "1" ? { ...report, analytics: applicationAnalytics(w, report) } : report);
+      }
       if (path === "/api/artifacts") return json(documents.list(text(url.searchParams.get("application_id"), "application_id")).map(artifact => ({ ...artifact, requires_new_draft: documents.requiresNewDraft(artifact) })));
       if (parts[1] === "artifacts" && parts[3] === "renders" && parts.length === 4) return json(w.store.list<RenderReport>("artifact_render").filter(r => r.artifact_id === parts[2]).map(r => ({ ...r, visual_reviews: w.store.list("visual_review").filter(v => v.render_id === r.id) })));
       if (parts[1] === "renders" && parts[3] === "pdf" && parts.length === 4) {
@@ -116,7 +134,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (parts[1] === "jobs" && parts[3] === "hiring-contact" && parts.length === 4) return json(hiringContact(w, parts[2]!));
       if (parts[1] === "jobs" && parts.length === 3) {
         const job = w.job(parts[2]!);
-        return json({ job, observations: w.observations(job.id), dates: w.jobDates([job.id]).get(job.id) });
+        return json({ job, ...jobMatch(w, job.id), observations: w.observations(job.id), dates: w.jobDates([job.id]).get(job.id) });
       }
       if (parts[1] === "applications" && parts.length === 3) return json({ application: w.application(parts[2]!), timeline: w.timeline(parts[2]!) });
       if (parts[1] === "applications" && parts[3] === "readiness" && parts.length === 4) return json(documents.readiness(parts[2]!));
@@ -127,6 +145,13 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
       if (path === "/api/duplicate-suggestions") return json(w.possibleDuplicates());
     }
     if (request.method === "POST") {
+      if (path === redemptionPath) {
+        const origin = request.headers.get("origin") ?? "";
+        if (url.search || !extensionOrigin.test(origin)) throw new AppError("AUTOFILL_DENIED", "Origen de extensión inválido.", 403);
+        return json(redeem(w, origin, await readBody(request)));
+      }
+      if (path === "/api/autofill/authorize") return json(authorize(w, await readBody(request)), 201);
+      if (path === "/api/autofill/bank") return json(updateBank(w, await readBody(request)));
       const input = await readBody(request); errorInput = input;
       const key = text(request.headers.get("idempotency-key"), "idempotency-key", false, 200);
       const requestHash = hash({ path, input });
@@ -157,12 +182,16 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         return w.store.atomic(() => {
         let value: unknown;
         if (path === "/api/jobs") value = w.captureJob(input);
+        else if (path === "/api/networking/contacts") value = new Networking(w).save(input);
+        else if (parts[0] === "api" && parts[1] === "networking" && parts[2] === "contacts" && parts[4] === "conversations" && parts.length === 5) value = new Networking(w).log(parts[3]!, input);
         else if (path === "/api/market/settings") value = market.save(input);
         else if (path === "/api/contact") value = w.saveContact(input);
+        else if (parts[1] === "jobs" && parts[3] === "match-disposition" && parts.length === 4) value = setMatchDisposition(w, parts[2]!, input.disposition);
         else if (parts[1] === "jobs" && parts[3] === "language-review" && parts.length === 4) value = w.reviewJobLanguage(parts[2]!, input.language);
         else if (parts[1] === "jobs" && parts[3] === "duplicate-decisions" && parts.length === 4) value = w.duplicateDecision(parts[2]!, input);
         else if (path === "/api/schedules") value = schedules.save(input);
         else if (path === "/api/watched-boards") value = boards.save(input);
+        else if (path === "/api/radar/notifications") value = boards.notifications.save(input);
         else if (parts[1] === "job-alerts" && parts[3] === "read" && parts.length === 4) value = boards.read(decodeURIComponent(parts[2]!));
         else if (path === "/api/search-presets") value = search.savePreset(input);
         else if (path === "/api/artifacts") value = documents.create(input);

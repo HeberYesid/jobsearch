@@ -34,22 +34,44 @@ export function outcomes(w: Workspace, value: unknown = {}) {
   const from = input.from ? instant(input.from) : null, to = input.to ? instant(input.to) : null;
   if (from && to && from > to) throw new AppError("INVALID_COHORT_RANGE");
   const applications = w.store.list<Application>("application"), events = effectiveEvents(w.store.list<ApplicationEvent>("event").filter(e => e.occurred_at <= asOf));
+  const eventsByApplication = new Map<string, ApplicationEvent[]>();
+  for (const event of events.sort((a, b) => a.occurred_at.localeCompare(b.occurred_at))) {
+    const timeline = eventsByApplication.get(event.application_id) ?? [];
+    timeline.push(event);
+    eventsByApplication.set(event.application_id, timeline);
+  }
+  const artifactsByApplication = new Map<string, ReturnType<typeof w.store.list>>();
+  for (const artifact of w.store.list("artifact")) {
+    const applicationId = String(artifact.application_id);
+    const artifacts = artifactsByApplication.get(applicationId) ?? [];
+    artifacts.push(artifact);
+    artifactsByApplication.set(applicationId, artifacts);
+  }
   const submitted = applications.flatMap(a => {
-    const submission = events.find(e => e.application_id === a.id && e.type === "submitted");
+    const timeline = eventsByApplication.get(a.id) ?? [];
+    const submission = timeline.find(e => e.type === "submitted");
     if (!submission || from && submission.occurred_at < from || to && submission.occurred_at > to) return [];
-    const results = events.filter(e => e.application_id === a.id && e.occurred_at >= submission.occurred_at);
-    const replied = results.some(e => ["reply", "interview", "interview_round", "offer", "rejected"].includes(e.type));
+    const results = timeline.filter(e => e.occurred_at >= submission.occurred_at);
+    const firstResponse = results.find(e => ["reply", "interview", "interview_round", "offer", "rejected"].includes(e.type));
+    const firstInterview = results.find(e => ["interview", "interview_round"].includes(e.type));
+    const replied = !!firstResponse;
     const elapsedDays = Math.max(0, (Date.parse(asOf) - Date.parse(submission.occurred_at)) / 86_400_000);
     const observationId = typeof submission.job_observation_id === "string" ? submission.job_observation_id : a.observation_id;
-    const observation = w.store.get<Observation>("observation", observationId) ?? w.job(a.vacancy_id);
+    const snapshot = w.store.get<Observation>("observation", observationId);
+    const observation = snapshot ?? w.job(a.vacancy_id);
     return [{ application_id: a.id, vacancy_id: a.vacancy_id, submitted_at: submission.occurred_at, elapsed_days: elapsedDays,
-      replied, interviewed: results.some(e => ["interview", "interview_round"].includes(e.type)),
+      replied, interviewed: !!firstInterview, first_response_at: firstResponse?.occurred_at ?? null, first_interview_at: firstInterview?.occurred_at ?? null,
       interview_rounds: results.filter(e => ["interview", "interview_round"].includes(e.type)).length,
       offer: results.some(e => e.type === "offer"), rejected: results.some(e => e.type === "rejected"),
       response_state: replied ? "recorded_response" : elapsedDays < maturity ? "pending_recent" : "no_response_recorded_in_selected_window",
       source: observation.source, role: observation.title, language: observation.language,
+      observation_id: snapshot?.id ?? null,
+      work_mode: snapshot?.work_mode ?? null,
+      submission_match: submission.submission_match ?? null,
+      observation_available: !!snapshot, language_reviewed: observation.language_status === "candidate_selected" || (observation.language_status === undefined && observation.source === "manual"),
       submitted_artifact_ids: Array.isArray(submission.artifact_ids) ? submission.artifact_ids.filter((value): value is string => typeof value === "string") : [],
-      document_versions: w.store.list("artifact").filter(d => d.application_id === a.id).map(d => ({ artifact_id: d.id, version: d.version, created_at: d.created_at })) }];
+      external_cv_version: typeof submission.external_cv_version === "string" ? submission.external_cv_version : null,
+      document_versions: (artifactsByApplication.get(a.id) ?? []).map(d => ({ artifact_id: d.id, version: d.version, created_at: d.created_at })) }];
   });
   const responses = submitted.filter(s => s.replied).length;
   const group = (keys: (row: typeof submitted[number]) => string[]) => {

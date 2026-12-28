@@ -1,5 +1,9 @@
+import { desktopAvailable, desktopEnabled, startDesktopRadar, toggleDesktop } from "./radar-desktop";
+import type { AlertDetail } from "../services/watched-boards";
+import type { radarCatalog } from "../services/radar-catalog";
 import { developmentKeywords } from "../domain/development-search";
 import type { Job, JobDate, JobDates } from "../domain/jobs";
+import { answerBank, vacancyAutofill } from "./autofill";
 import type { Application, ApplicationEvent, DeliveryItem } from "../domain/applications";
 import type { Contact, Profile } from "../domain/profile";
 import { occupationalScopes } from "../domain/occupational-scopes";
@@ -11,14 +15,22 @@ import type { SearchRun } from "../services/search";
 import type { Schedule } from "../services/schedules";
 import type { DailyDigest } from "../services/daily-digest";
 import type { HiringContactResult } from "../services/hiring-contacts";
+import type { AutoMatch } from "../domain/automatic-matching";
+import type { MatchDisposition } from "../services/automatic-matching";
+import { matchingPanel } from "./automatic-matching";
 import type { TodayItem } from "../services/today";
-import type { BoardResult, JobAlert, WatchedBoard } from "../services/watched-boards";
+import type { NetworkingReminder } from "../domain/networking";
+import type { BoardResult, WatchedBoard } from "../services/watched-boards";
 import type { Artifact } from "../services/documents";
 import type { RenderReport } from "../services/pdf";
 import { initializeTheme } from "./theme";
 import { displayTime, disclosure, el } from "./elements";
 import { createMarketApi } from "./market-api";
 import { marketView, jobSkillsView } from "./market";
+import { analyticsView } from "./application-analytics";
+import type { applicationAnalytics } from "../services/application-analytics";
+
+import { networkingView } from "./networking";
 
 initializeTheme();
 
@@ -35,6 +47,7 @@ const navPaths: Record<string, string> = {
   today: "M4 6h16v15H4z M8 3v5 M16 3v5 M4 11h16 M8 15h3",
   jobs: "M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5",
   search: "M20 20l-5-5 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
+  networking: "M8 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6 M2 20v-2a6 6 0 0 1 12 0v2 M17 9h5 M19.5 6.5v5",
   market: "M3 20h18 M5 16l5-6 4 3 5-8 M15 5h4v4",
   applications: "M3 7h18v13H3z M8 7V4h8v3 M3 12h18 M10 12v3h4v-3",
   profile: "M20 21v-2a8 8 0 0 0-16 0v2 M16 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
@@ -251,7 +264,7 @@ async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
   if (focusResults) results.focus();
 }
 async function jobDetail(jobId: string) {
-  const { job, observations, dates } = await api<{ job: Job; observations: Job[]; dates?: JobDates }>(`jobs/${jobId}`);
+  const { job, observations, dates, match, disposition } = await api<{ job: Job; observations: Job[]; dates?: JobDates; match: AutoMatch; disposition: MatchDisposition }>(`jobs/${jobId}`);
   const panel = document.querySelector<HTMLElement>("#job-detail")!; panel.classList.remove("detail-empty");
   document.querySelector(".split")?.classList.add("has-selection");
   document.querySelectorAll<HTMLButtonElement>(".job-row").forEach(row => { if (row.dataset.jobId === jobId) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current"); });
@@ -306,7 +319,11 @@ async function jobDetail(jobId: string) {
     } else if (paragraph) publication.append(el("p", paragraph));
   }
   reading.append(el("h3", "Publicación"), publication);
-  panel.append(facts, availabilityLabel, actions, reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
+  actions.append(button("Networking de la vacante", () => show("networking", true, { networkingVacancyId: job.id })));
+  panel.append(facts, availabilityLabel, actions, matchingPanel(match, disposition, async value => {
+    await api(`jobs/${job.id}/match-disposition`, { disposition: value });
+    if (panel.isConnected) await jobDetail(job.id);
+  }), reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
   heading.focus({ preventScroll: true });
   if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
   if (job.language_status === "pending_review") {
@@ -646,6 +663,8 @@ async function applications(page = 0) {
   await loadProfiles();
   root.replaceChildren(el("p", "Prepara, registra avances y define tu siguiente paso. Solo registra un envío cuando realmente se haya completado."));
   const { items, total } = await api<{ items: Application[]; total: number }>(`applications?limit=100&offset=${page * 100}`);
+  const activeProfile = profiles.at(-1);
+  if (activeProfile) root.append(answerBank(activeProfile, api));
   if (!items.length) {
     const empty = el("section", undefined, "application");
     empty.append(el("h2", "Aún no tienes postulaciones"), el("p", "Abre una vacante y elige «Preparar postulación». Para empezar, puedes volver a tus vacantes guardadas."), button("Ir a mis vacantes", () => show("jobs")));
@@ -669,6 +688,16 @@ async function applications(page = 0) {
     field(correction, "notes", "Motivo de la corrección", "textarea", true); field(correction, "occurred_at", "Cuándo confirmaste la corrección", "datetime-local", true); panel.append(disclosure("Corregir un registro sin borrar su historial", correction));
     const p = profiles.at(-1);
     panel.append(deliveryView(a, checklist));
+    panel.append(vacancyAutofill(job, a.id, async () => {
+      const [versions, contact, artifacts, current] = await Promise.all([
+        api<{ items: Profile[] }>("profile/versions"),
+        api<Contact | null>("contact"),
+        api<(Artifact & { requires_new_draft: boolean })[]>(`artifacts?application_id=${a.id}`),
+        api<{ job: Job }>(`jobs/${job.id}`),
+      ]);
+      if (current.job.observation_id !== job.observation_id) throw new Error("La vacante cambió. Vuelve a abrir la postulación.");
+      return { profile: versions.items.at(-1), contact, artifacts };
+    }, api));
     if (p) panel.append(await documentView(p, job, a));
     const next = form("Siguiente paso", "Guardar siguiente paso", async d => { const due = String(d.get("due_at") ?? ""); await api(`applications/${a.id}/events`, { type: "next_action", key: crypto.randomUUID(), notes: String(d.get("notes")), ...(due ? { due_at: new Date(due).toISOString() } : {}) }); await applications(); status.textContent = "Siguiente paso guardado."; });
     const nextNotes = field(next, "notes", "Qué harás después", "text", true, a.next_action ?? "");
@@ -678,8 +707,9 @@ async function applications(page = 0) {
     select(eventForm, "type", "Tipo de avance", ["note", "ready_for_review", "ready_to_submit", "reply", "interview", "interview_round", "offer", "rejected", "withdrawn", "closed_without_submission"].map(s => [s, label(s)]));
     field(eventForm, "notes", "Motivo o detalle", "textarea", true); field(eventForm, "occurred_at", "Cuándo ocurrió (obligatorio para resultados)", "datetime-local"); panel.append(disclosure("Registrar un avance o resultado", eventForm));
     if (!["submitted", "interview", "offer", "rejected", "withdrawn", "closed_without_submission"].includes(a.stage)) {
-      const sent = form("Confirmar envío completado", "Registrar envío completado", async d => { await api(`applications/${a.id}/events`, { type: "submitted", key: crypto.randomUUID(), artifact_ids: d.getAll("artifact_id").map(String), asserted_completed: d.has("completed"), occurred_at: new Date(String(d.get("occurred_at"))).toISOString(), notes: String(d.get("notes")) }); await applications(); status.textContent = "Envío registrado según tu confirmación."; });
-      for (const artifact of await api<Artifact[]>(`artifacts?application_id=${a.id}`)) if (artifact.kind !== "interview_notes") { const choice = checkbox(sent, "artifact_id", `Usé este documento: ${artifact.kind}, versión ${artifact.version}`); choice.value = artifact.id; }
+      const sent = form("Confirmar envío completado", "Registrar envío completado", async d => { await api(`applications/${a.id}/events`, { type: "submitted", key: crypto.randomUUID(), artifact_ids: d.getAll("artifact_id").map(String), external_cv_version: String(d.get("external_cv_version")), asserted_completed: d.has("completed"), occurred_at: new Date(String(d.get("occurred_at"))).toISOString(), notes: String(d.get("notes")) }); await applications(); status.textContent = "Envío registrado según tu confirmación."; });
+      for (const artifact of await api<Artifact[]>(`artifacts?application_id=${a.id}`)) if (artifact.kind !== "interview_notes") { const choice = checkbox(sent, "artifact_id", `Usé este documento: ${artifact.kind}, versión ${artifact.version}${artifact.kind === "cv" ? ` · ${artifact.file_hash.slice(0, 12)}` : ""}`); choice.value = artifact.id; }
+      field(sent, "external_cv_version", "Versión del CV externo enviado (opcional si no seleccionas un CV guardado)", "text");
       field(sent, "occurred_at", "Fecha y hora del envío", "datetime-local", true); field(sent, "notes", "Método y referencia del envío", "textarea", true); checkbox(sent, "completed", "Confirmo que completé el envío al empleador.", true); panel.append(disclosure("Ya completé el envío", sent));
     }
     for (const child of Array.from(panel.childNodes)) if (!summaryNodes.includes(child)) contents.append(child);
@@ -859,7 +889,7 @@ function boardResult(result: BoardResult) {
   const alerts = `${result.new_alerts} ${result.new_alerts === 1 ? "aviso nuevo" : "avisos nuevos"}`;
   const messages = { success: `Consulta completa: ${vacancies} y ${alerts}.`,
     cached: "Se reutilizó la lectura reciente. No se generaron avisos.", failed: "La consulta no se completó. Se conserva el inventario anterior.",
-    blocked: "Ashby bloqueó la consulta. Se requiere revisar la fuente.", deferred_quota: "Consulta en pausa por el límite de Ashby.",
+    blocked: "El proveedor bloqueó la consulta. Se requiere revisar la fuente.", deferred_quota: "Consulta en pausa por el límite del proveedor.",
     canceled: "Consulta cancelada.", requires_user_action: "Esta fuente requiere revisión." };
   return `${messages[result.status]}${result.next_allowed_at ? ` Próximo intento permitido: ${displayTime(result.next_allowed_at)} (Bogotá).` : ""}`;
 }
@@ -871,7 +901,7 @@ async function watchedBoardsView(onUnread: (count: number) => void) {
   heading.id = "watched-title";
   heading.tabIndex = -1;
   const fail = (error: unknown) => { feedback.textContent = error instanceof Error ? error.message : "No se pudo completar la acción."; };
-  const add = form("Seguir un tablero de Ashby", "Seguir tablero", async data => {
+  const add = form("Seguir un tablero", "Seguir tablero", async data => {
     feedback.textContent = "Guardando el tablero…";
     try {
       const saved = await api<WatchedBoard>("watched-boards", { name: data.get("name"), url: data.get("url"), keywords: terms(data) });
@@ -881,38 +911,109 @@ async function watchedBoardsView(onUnread: (count: number) => void) {
   });
   const terms = (data: FormData) => String(data.get("keywords") ?? "").split(",").map(term => term.trim()).filter(Boolean);
   field(add, "name", "Nombre de la empresa", "text", true);
-  const boardUrl = field(add, "url", "Enlace al tablero público de Ashby", "url", true);
+  const boardUrl = field(add, "url", "Enlace al tablero público", "url", true);
   boardUrl.placeholder = "https://jobs.ashbyhq.com/empresa";
-  boardUrl.setAttribute("pattern", "https://jobs\\.ashbyhq\\.com/[a-zA-Z0-9][a-zA-Z0-9_\\-]{0,99}/?");
-  boardUrl.title = "Usa el enlace directo: https://jobs.ashbyhq.com/empresa";
   field(add, "keywords", "Términos del cargo para avisos", "text", true, "backend");
+  const catalog = el("ul");
+  for (const entry of await api<typeof radarCatalog>("radar/catalog")) {
+    const item = el("li");
+    item.append(el("strong", entry.name), el("p", entry.evidence.location),
+      anchor(entry.evidence.url, entry.evidence.title), button(`Elegir ${entry.name}`, () => {
+        (add.elements.namedItem("name") as HTMLInputElement).value = entry.name;
+        boardUrl.value = entry.url;
+        const keywords = add.elements.namedItem("keywords") as HTMLInputElement;
+        keywords.value = entry.keywords.join(", ");
+        add.closest("details")!.open = true;
+        keywords.focus();
+      }));
+    catalog.append(item);
+  }
+
+  const filter = el("select");
+  filter.setAttribute("aria-label", "Filtrar avisos por encaje");
+  for (const [value, label] of [["all", "Todos los avisos"], ["supported", "Con evidencia y sin bloqueos"],
+    ["unknown", "Por evaluar"], ["blocked", "Con bloqueos"]]) {
+    const option = el("option", label);
+    option.value = value!;
+    filter.append(option);
+  }
+  filter.addEventListener("change", () => { void renderAlerts().catch(fail); });
 
   async function renderAlerts() {
-    const alerts = await api<(JobAlert & { title: string; company: string | null })[]>("job-alerts");
+    const alerts = await api<AlertDetail[]>("job-alerts");
     const unread = alerts.filter(alert => !alert.read_at).length, list = el("ul");
     onUnread(unread);
-    inbox.replaceChildren(el("h3", `Avisos locales (${unread} sin leer)`));
+    inbox.replaceChildren(el("h3", `Avisos locales (${unread} sin leer)`), filter);
     if (!alerts.length) inbox.append(el("p", "Todavía no hay avisos. La primera lectura de cada tablero solo establece el inventario.", "muted"));
     for (const alert of alerts) {
+      const match = alert.match;
+      const group = match.blocked ? "blocked" : match.profile_version && match.requirements.some(r => r.category !== "location" && r.outcome === "supported") ? "supported" : "unknown";
+      if (filter.value !== "all" && filter.value !== group) continue;
       const card = el("li");
       card.append(button(`Abrir ${alert.title}${alert.company ? ` · ${alert.company}` : ""}`, async () => {
         await show("jobs"); await jobDetail(alert.vacancy_id);
         if (!alert.read_at) await api(`job-alerts/${encodeURIComponent(alert.id)}/read`, {});
-      }), el("p", `${alert.read_at ? "Leído" : "Sin leer"} · Detectada recientemente: ${displayTime(alert.detected_at)} (Bogotá).`, "job-provenance"));
+      }), el("p", `${alert.read_at ? "Leído" : "Sin leer"} · ${alert.kind === "reopened" ? "Vacante reaparecida" : "Vacante nueva"} · ${displayTime(alert.detected_at)} (Bogotá).`, "job-provenance"));
+      if (alert.salary) card.append(el("p", alert.salary));
+      if (alert.link) card.append(anchor(alert.link, "Ver oferta pública"));
+      card.append(el("p", `${group === "blocked" ? "Con bloqueos" : group === "supported" ? "Con evidencia y sin bloqueos" : "Por evaluar"} · ${match.coverage.known}/${match.coverage.total} requisitos evaluados`));
+      const reasons = el("ul");
+      for (const requirement of match.requirements) reasons.append(el("li",
+        `${requirement.label} · ${requirement.reason} · «${requirement.citation.quote}»`));
+      if (reasons.childElementCount) card.append(disclosure("Evidencia de encaje", reasons));
       list.append(card);
     }
-    if (alerts.length) inbox.append(list);
+    if (list.childElementCount) inbox.append(list);
+    else if (alerts.length) inbox.append(el("p", "No hay avisos para este filtro."));
+  }
+
+  type Notifications = ReturnType<import("../services/radar-notifications").RadarNotifications["settings"]>;
+  const delivery = el("p");
+  const preferences = form("Canales opcionales", "Guardar preferencias de entrega", async data => {
+    try {
+      updateChannels(await api<Notifications>("radar/notifications", { telegram_enabled: data.has("telegram"),
+        telegram_details: data.has("telegram_details"), email_enabled: data.has("email") }));
+      feedback.textContent = "Preferencia guardada.";
+    } catch (error) { fail(error); }
+  });
+  const telegram = checkbox(preferences, "telegram", "Enviar por Telegram la cantidad de avisos nuevos");
+  const telegramDetails = checkbox(preferences, "telegram_details", "Incluir cargo, empresa, salario publicado y enlace en Telegram");
+  const email = checkbox(preferences, "email", "Enviar los detalles de los avisos por correo");
+  const desktop = button(desktopEnabled() ? "Desactivar avisos de escritorio" : "Activar avisos de escritorio", async () => {
+    const enabled = await toggleDesktop();
+    desktop.textContent = enabled ? "Desactivar avisos de escritorio" : "Activar avisos de escritorio";
+    feedback.textContent = enabled ? "Avisos de escritorio activados." : "Avisos de escritorio desactivados.";
+  });
+  desktop.disabled = !desktopAvailable();
+  function updateChannels(settings: Notifications) {
+    telegram.checked = settings.telegram_enabled;
+    telegramDetails.checked = settings.telegram_details;
+    email.checked = settings.email_enabled;
+    const last = settings.last_delivery;
+    delivery.textContent = [
+      settings.telegram_configured ? "Telegram configurado en el servidor." : "Telegram requiere las credenciales en el entorno del servidor.",
+      last ? `Último envío ${last.status === "sent" ? "correcto" : "fallido"} · ${displayTime(last.at)} (Bogotá).` : "",
+      settings.email_configured ? "Correo configurado en el servidor." : "Correo requiere configuración en el servidor.",
+      settings.email_last_delivery ? `Último correo: ${settings.email_last_delivery.status === "sent" ? "aceptado" : "fallido"}.` : "",
+    ].filter(Boolean).join(" ");
   }
 
   async function render(focusId?: string) {
     const items = await api<WatchedBoard[]>("watched-boards");
+    updateChannels(await api<Notifications>("radar/notifications"));
     boards.replaceChildren();
     if (!items.length) boards.append(el("p", "Todavía no sigues tableros.", "muted"));
     for (const board of items) {
       const card = el("section", undefined, "watched-board"), name = el("h3", board.name);
       name.tabIndex = -1;
-      card.append(name, anchor(board.url, "Abrir tablero oficial"), el("p", board.enabled ? board.automatic ? `Revisión automática activa. Próxima revisión: ${displayTime(board.next_due_at)} (Bogotá).` : "Revisión manual." : "Tablero pausado."));
+      const provider = { ashby: "Ashby", greenhouse: "Greenhouse", lever: "Lever", "lever-eu": "Lever EU", workable: "Workable" }[board.provider ?? "ashby"];
+      card.append(name, el("p", provider, "job-provenance"), anchor(board.url, "Abrir tablero oficial"), el("p", board.enabled ? board.automatic ? `Revisión automática activa. Próxima revisión: ${displayTime(board.next_due_at)} (Bogotá).` : "Revisión manual." : "Tablero pausado."));
       if (board.last_complete_at) card.append(el("p", `Última consulta completa: ${displayTime(board.last_complete_at)} (Bogotá). Inventario: ${board.count} vacantes.`, "job-provenance"));
+      if (board.signals?.length) {
+        const list = el("ul"), labels = { reopened: "Reaparecida", changed: "Contenido cambiado", old: "Publicada hace al menos 30 días" };
+        for (const signal of board.signals) list.append(el("li", `${signal.title} · ${signal.signals.map(flag => labels[flag]).join(", ")}`));
+        card.append(disclosure(`Señales en la última lectura (${board.signal_count ?? board.signals.length})`, list));
+      }
       if (board.last_result) card.append(el("p", boardResult(board.last_result), "job-provenance"));
       if (board.enabled) card.append(button("Actualizar tablero", async () => {
         feedback.textContent = `Consultando el tablero de ${board.name}…`;
@@ -930,15 +1031,17 @@ async function watchedBoardsView(onUnread: (count: number) => void) {
       field(edit, "name", "Nombre visible", "text", true, board.name);
       field(edit, "keywords", "Términos del cargo para avisos", "text", true, board.keywords.join(", "));
       checkbox(edit, "enabled", "Tablero activo").checked = board.enabled;
-      checkbox(edit, "automatic", "Revisar automáticamente cada hora mientras la app esté abierta").checked = board.automatic;
+      checkbox(edit, "automatic", "Revisar automáticamente cuando el servicio esté activo").checked = board.automatic;
       card.append(disclosure("Ajustes del tablero", edit)); boards.append(card);
       if (board.id === focusId) name.focus({ preventScroll: true });
     }
     await renderAlerts();
   }
 
-  section.append(heading, el("p", "Sigue hasta 20 tableros públicos de Ashby. Recibirás avisos de cargos que coincidan con tus términos y admitan Colombia. Si la ubicación no está clara, puedes revisar la oferta en Vacantes.", "muted"),
-    disclosure("Añadir tablero de Ashby", add), feedback, inbox, boards);
+  const channels = el("div");
+  channels.append(desktop, delivery, preferences);
+  section.append(heading, el("p", "Sigue hasta 20 tableros públicos de Ashby, Greenhouse, Lever y Workable. Los avisos requieren coincidencia con tus términos y evidencia de ubicación compatible con Colombia.", "muted"),
+    disclosure("Catálogo con ejemplos en Colombia", catalog), disclosure("Añadir tablero", add), disclosure("Notificaciones", channels), feedback, inbox, boards);
   await render();
   return section;
 }
@@ -1054,24 +1157,20 @@ async function scheduleView() {
 async function outcomeView() {
   root.replaceChildren(el("p", "Los resultados se calculan a partir de envíos y respuestas que hayas registrado. Los borradores se mantienen fuera del denominador de envíos."));
   const output = el("div"), f = form("Elegir ventana del informe", "Actualizar informe", async d => { await render(Number(d.get("maturity")), String(d.get("from")), String(d.get("to"))); });
-  field(f, "from", "Envíos desde (opcional)", "datetime-local"); field(f, "to", "Envíos hasta (opcional)", "datetime-local");
+  field(f, "from", "Envíos desde (hora de Bogotá, opcional)", "datetime-local"); field(f, "to", "Envíos hasta (hora de Bogotá, opcional)", "datetime-local");
   field(f, "maturity", "Días para distinguir una postulación reciente (criterio de reporte)", "text", true, "14"); root.append(f, output);
   async function render(days: number, from = "", to = "") {
-    const query = new URLSearchParams({ maturity_days: String(days) }); if (from) query.set("from", new Date(from).toISOString()); if (to) query.set("to", new Date(to).toISOString());
-    type Group = { key: string; submitted: number; replied: number; interviewed: number; offered: number; response_rate: { numerator: number; denominator: number; percent: number | null } };
-    const report = await api<{ counts: Record<string, number>; as_of: string; maturity_days: number; response_rate: { numerator: number; denominator: number; percent: number | null }; pending_recent: number; submitted: unknown[]; by_source: Group[]; by_role: Group[]; by_language: Group[]; by_document_version: Group[] }>(`outcomes?${query}`);
+    const query = new URLSearchParams({ maturity_days: String(days), analytics: "1" }); if (from) query.set("from", new Date(from + "-05:00").toISOString()); if (to) query.set("to", new Date(to + "-05:00").toISOString());
+    const report = await api<{ counts: Record<string, number>; as_of: string; maturity_days: number; response_rate: { numerator: number; denominator: number; percent: number | null }; pending_recent: number; submitted: unknown[]; analytics: ReturnType<typeof applicationAnalytics> }>(`outcomes?${query}`);
     const names: Record<string, string> = { discovered: "Vacantes guardadas", reviewed: "Evaluaciones valoradas", saved: "Postulaciones guardadas", preparing: "En preparación", submitted: "Enviadas en el periodo", replied: "Con respuesta registrada", interviewed: "Postulaciones con entrevista", interview_rounds: "Rondas de entrevista", offered: "Con oferta", rejected: "Con rechazo registrado" };
     const table = el("table"), caption = el("caption", "Estado y resultados registrados"); table.append(caption);
     const body = el("tbody"); for (const [key, value] of Object.entries(report.counts)) { const row = el("tr"), heading = el("th", names[key] ?? key); heading.scope = "row"; row.append(heading, el("td", String(value))); body.append(row); } table.append(body);
     output.replaceChildren(el("h2", "Resultados registrados"), el("p", `Observados hasta ${displayTime(report.as_of)}. Cohorte de envíos: ${from || "sin inicio limitado"} a ${to || "la fecha de observación"}. Ventana elegida: ${report.maturity_days} días.`), table,
       el("p", `Respuestas: ${report.response_rate.numerator}/${report.response_rate.denominator}${report.response_rate.percent === null ? ". Muestra sin envíos registrados." : ` (${report.response_rate.percent.toFixed(1)}%).`}`),
       el("p", `Envíos recientes pendientes: ${report.pending_recent}. El silencio no se interpreta como rechazo.`),
-      el("p", "Las vacantes y preparaciones son conteos actuales. Los documentos enviados solo se vinculan cuando los seleccionas al registrar un envío; sin selección, quedan sin conocer. Los grupos por documento pueden solaparse. Estos conteos no demuestran que la herramienta haya causado más entrevistas."),
+      el("p", "Las vacantes y preparaciones son conteos actuales. Selecciona los documentos que realmente usaste al registrar un envío."),
       disclosure("Detalle de la muestra", jsonView(report.submitted)), button("Exportar informe JSON", () => download("outcomes.json", JSON.stringify(report, null, 2))), anchor("/api/report?format=html", "Abrir informe HTML local"));
-    for (const [caption, rows] of [["Por fuente", report.by_source], ["Por cargo", report.by_role], ["Por idioma", report.by_language], ["Por versión declarada en el envío", report.by_document_version]] as [string, Group[]][]) {
-      const table = el("table"); table.append(el("caption", caption)); const head = el("tr"); for (const name of ["Grupo", "Envíos", "Respuestas", "Entrevistas", "Ofertas"]) { const cell = el("th", name); cell.scope = "col"; head.append(cell); } const thead = el("thead"); thead.append(head); table.append(thead);
-      const body = el("tbody"); for (const row of rows) { const tr = el("tr"); for (const value of [row.key === "not_recorded" ? "Versión sin registrar" : row.key, row.submitted, `${row.replied}/${row.submitted}`, row.interviewed, row.offered]) tr.append(el("td", String(value))); body.append(tr); } table.append(body); output.append(disclosure(caption, ...(rows.length ? [table] : [el("p", "Todavía no hay envíos registrados en esta cohorte.")])));
-    }
+    output.append(analyticsView(report.analytics, month => { void show("market", true, { marketGapMonth: month }); }, () => { void show("applications"); }));
     const quality = await api<{ labeled_evaluations: number; unknown_labels: number; recommended_false_positive_rate: { numerator: number; denominator: number }; missing_fact_rate: { numerator: number; denominator: number }; duplicate_decisions: unknown; sources: unknown[] }>("quality");
     output.append(disclosure("Calidad de las recomendaciones y fuentes", el("p", `Evaluaciones valoradas por ti: ${quality.labeled_evaluations}; sin juicio confirmado: ${quality.unknown_labels}. Recomendaciones que marcaste como no relevantes: ${quality.recommended_false_positive_rate.numerator}/${quality.recommended_false_positive_rate.denominator}. Requisitos con información desconocida o contradictoria: ${quality.missing_fact_rate.numerator}/${quality.missing_fact_rate.denominator}.`), el("p", "Estas valoraciones describen tu utilidad percibida. No son una medida de precisión independiente ni de probabilidad de contratación. Los requisitos usan la última evaluación guardada de cada vacante, que puede necesitar actualización."), jsonView({ duplicates: quality.duplicate_decisions, sources: quality.sources }), button("Exportar informe de calidad", () => download("quality.json", JSON.stringify(quality, null, 2)))));
   }
@@ -1107,9 +1206,20 @@ function digestPanel(digest: DailyDigest) {
   return panel;
 }
 async function today() {
-  const { items, digest } = await api<{ items: TodayItem[]; digest: DailyDigest }>("today");
+  const { items, digest, networking_reminders } = await api<{ items: TodayItem[]; digest: DailyDigest; networking_reminders: NetworkingReminder[] }>("today");
   if (root.dataset.view !== "today") return;
   root.replaceChildren(digestPanel(digest));
+  const reminders = el("section");
+  reminders.append(el("h2", "Seguimientos de networking"));
+  const upcoming = el("ul");
+  for (const reminder of networking_reminders) {
+    const row = el("li");
+    row.append(button(`Abrir contacto · ${reminder.name}`, () => show("networking", false, { networkingContactId: reminder.id })),
+      ` · ${reminder.company} · ${reminder.overdue ? "Vencido" : "Próximo"} · ${displayTime(reminder.reminder_at)} (Bogotá) · ${reminder.next_step}`);
+    upcoming.append(row);
+  }
+  reminders.append(upcoming.children.length ? upcoming : el("p", "Sin seguimientos vencidos o previstos en los próximos siete días."));
+  root.append(reminders);
   if (!items.length) {
     root.append(el("h2", "Sin oportunidades pendientes"), el("p", "Busca o guarda una vacante para revisarla aquí."),
       button("Buscar oportunidades", () => show("search")), button("Ver vacantes", () => show("jobs")));
@@ -1131,14 +1241,19 @@ async function today() {
         card.append(list);
       } else card.append(el("p", empty));
     }
+    card.append(matchingPanel(item.match, item.disposition, async value => {
+      await api(`jobs/${item.id}/match-disposition`, { disposition: value });
+      if (card.isConnected) await today();
+    }));
     card.append(el("p", item.deadline ? "Cierre: " + displayTime(item.deadline) + " (Bogotá)." : "Cierre sin fecha publicada."),
       button("Revisar vacante", async () => { await show("jobs"); await jobDetail(item.id); }));
     root.append(card);
   }
 }
 
-async function show(view: string, focusHeading = true) {
-  const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); })], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
+async function show(view: string, focusHeading = true, context: { marketGapMonth?: string; networkingVacancyId?: string; networkingContactId?: string } = {}) {
+  const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); }, context.marketGapMonth)], profile: ["Mi perfil", profile], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
+  views.networking = ["Networking", () => networkingView(root, api, context.networkingVacancyId, context.networkingContactId)];
   views.today = ["Hoy", today];
   const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;
   document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
@@ -1153,3 +1268,5 @@ document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => b.a
   });
 }));
 void show("jobs", false).catch(error => { status.textContent = error.message; });
+
+startDesktopRadar(() => api("job-alerts"));

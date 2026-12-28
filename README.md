@@ -1,4 +1,10 @@
-# AI Job Search (OpenCode + LatAm)
+# Jobsearch · Seguimiento de candidaturas
+
+Una vacante puede aparecer en varias fuentes. El proyecto conecta la captura de ofertas con el seguimiento de candidaturas en una aplicación local.
+
+[Identidad de la vacante](app/src/domain/jobs.ts) · [Persistencia de observaciones](app/src/storage/database.ts)
+
+Para probar el recorrido sin IA, crea un perfil de ejemplo, registra una vacante manual y sigue su postulación. La [guía visual](GUIA-PROYECTO.md) conecta la interfaz, la CLI y SQLite.
 
 ## Iniciar la app local
 
