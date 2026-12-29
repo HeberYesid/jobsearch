@@ -71,7 +71,7 @@ export function ashbyJobs(slug: string, value: unknown): AshbyJob[] {
       const entry = object(value);
       return [text(entry.location, "secondary location", true, 300), country(entry.address)].filter(Boolean).join(", ");
     });
-    const locations = [location, row.address ? country(object(row.address).postalAddress) : "", ...secondary.sort()].filter((item): item is string => !!item);
+    const locations = [location, row.address ? country(object(row.address).postalAddress) : "", ...secondary.sort((a, b) => a.localeCompare(b))].filter((item): item is string => !!item);
     const work_mode = row.workplaceType === "Remote" ? "remote" : row.workplaceType === "Hybrid" ? "hybrid" : row.workplaceType === "OnSite" ? "onsite" : undefined;
     const posted_at = typeof row.publishedAt === "string" && (Number.isFinite(zonedInstant(row.publishedAt)) || calendarDay(row.publishedAt)) ? row.publishedAt : null;
     jobs.push({ source_id, title, company: null, url: url.href, apply_url: apply.href, text: description, location, salary: boardSalary(undefined, description), posted_at,

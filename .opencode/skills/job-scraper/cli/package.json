@@ -13,7 +13,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "write-excel-file": "4.1.1"
+    "write-excel-file": "4.1.23"
   },
   "devDependencies": {
     "typescript": "^5.4.0",

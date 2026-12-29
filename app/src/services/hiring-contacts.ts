@@ -11,7 +11,7 @@ export type HiringContactResult = {
   contact: HiringContact | null; official_url: string | null;
 };
 
-const emailPattern = /[a-z\d.!#$%&'*+/=?^_`{|}~-]+@[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+/gi;
+const emailPattern = /(?<![a-z\d.!#$%&'*+/=?^_`{|}~-])[a-z\d.!#$%&'*+/=?^_`{|}~-]+@[a-z\d](?:[a-z\d-]*[a-z\d])?(?:\.[a-z\d](?:[a-z\d-]*[a-z\d])?)+/gi;
 const hiring = /\b(?:apply|application|applying|recruit(?:ing|ment|er)|hiring|talent acquisition|careers|cv|r[eé]sum[eé]|postula(?:r|te|ci[oó]n)?|candidatura|reclutamiento|selecci[oó]n|hoja de vida|curr[ií]cul[ou]m?)\b/i;
 const unrelated = /\b(?:privacy|privacidad|gdpr|data protection|datos personales|sales inquiries|ventas|customer support|soporte|(?:application|hiring|recruiting) (?:questions|inquiries)|preguntas (?:de|sobre) (?:la )?(?:postulaci[oó]n|selecci[oó]n)|n[oó] (?:env[ií]es|aceptamos)|do not (?:send|email)|no applications|not (?:accept|accepted))\b/i;
 const unrelatedAddress = /^(?:privacy|privacidad|dpo|soporte|support|sales|ventas|legal|security|abuse|billing|noreply|no-reply)(?:[._+-]|@)/i;

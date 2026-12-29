@@ -4,7 +4,7 @@ import type { SourceJob } from "./adapters";
 import { boardSalary } from "./board-salary";
 
 function iso(value: unknown, epochUnit = 1): string | null {
-  const time = typeof value === "number" ? value * epochUnit : typeof value === "string" ? Date.parse(value) : NaN;
+  const time = typeof value === "number" ? value * epochUnit : typeof value === "string" ? Date.parse(value) : Number.NaN;
   return Number.isFinite(new Date(time).getTime()) ? new Date(time).toISOString() : null;
 }
 
@@ -59,7 +59,9 @@ export function ycJobs(value: unknown): SourceJob[] {
     const r = object(item), id = text(r.objectID, "story ID"), title = text(r.title, "title");
     if (!/^\d+$/.test(id)) throw new AppError("INVALID_SOURCE_ID");
     const discussion = `https://news.ycombinator.com/item?id=${id}`, url = safeUrl(r.url, true) || discussion;
-    return { source_id: id, title, company: title.match(/^(.+?)\s+\(YC\b/i)?.[1] ?? null, url, apply_url: null, text: body(r.story_text) || title,
+    const marker = title.search(/\(YC\b/i);
+    const company = marker > 0 && /\s/.test(title.charAt(marker - 1)) ? title.slice(0, marker).trimEnd() : null;
+    return { source_id: id, title, company, url, apply_url: null, text: body(r.story_text) || title,
       location: null, salary: null, posted_at: iso(r.created_at), language: "en", raw: r };
   });
 }

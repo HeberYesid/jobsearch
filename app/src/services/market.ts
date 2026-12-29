@@ -45,7 +45,7 @@ function shiftMonth(month: string, change: number): string {
 }
 
 function lowest<T extends string>(values: (T | null)[]): T | undefined {
-  return values.filter((value): value is T => value !== null).sort()[0];
+  return values.filter((value): value is T => value !== null).sort((a, b) => a.localeCompare(b))[0];
 }
 
 function marketJobs(db: Store) {
@@ -162,7 +162,7 @@ function marketContext(db: Store, value: unknown) {
   const startMonth = (lowest(runs.map(run => marketDate(run.started_at)))
     ?? lowest(selected.map(search => marketDate(search.created_at))))?.slice(0, 7) ?? current;
   const initialWindow = shiftMonth(startMonth, -3);
-  const earliest = [...months.keys(), filters.month, initialWindow].sort()[0]!;
+  const earliest = [...months.keys(), filters.month, initialWindow].sort((a, b) => a.localeCompare(b))[0]!;
   const history: string[] = [];
   for (let month = earliest; month <= current; month = shiftMonth(month, 1)) history.push(month);
   return { filters, months, history, current, startMonth, initialWindow };

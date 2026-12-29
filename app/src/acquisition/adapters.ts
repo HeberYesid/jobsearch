@@ -34,7 +34,7 @@ export type SourceJob = {
 };
 
 const decodeXml = (value: string) => value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&");
-const stripMarkup = (value: string) => decodeXml(value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+const stripMarkup = (value: string) => decodeXml(value.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/<[^<>]+>/g, " ")).replace(/\s+/g, " ").trim();
 
 export type FeedRecord = { id: string; title: string; description: string; url: string; posted_at: string | null; region: string | null; raw: string };
 
@@ -52,7 +52,7 @@ export function parseFeed(xml: string, maxBytes = 8_000_000, maxDepth = 32): Fee
   return blocks.map((match, index) => {
     const body = match[2] ?? "";
     const read = (name: string) => { const found = body.match(new RegExp(`<${name}\\b[^>]*>([\\s\\S]*?)</${name}\\s*>`, "i")); return found?.[1] ? stripMarkup(found[1]) : ""; };
-    const linkTags = [...body.matchAll(/<link\b([^>]*)\/?\s*>/gi)].map(m => m[1] ?? "");
+    const linkTags = [...body.matchAll(/<link\b([^<>]*)>/gi)].map(m => m[1] ?? "");
     const linkTag = linkTags.find(attrs => /\brel\s*=\s*["']alternate["']/i.test(attrs)) ?? linkTags[0] ?? "";
     const href = linkTag.match(/\bhref\s*=\s*["']([^"']+)["']/i)?.[1] ?? "";
     const url = safeUrl(href || read("link"));

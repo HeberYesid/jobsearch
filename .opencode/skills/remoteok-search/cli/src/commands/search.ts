@@ -34,7 +34,7 @@ function filterJobs(jobs: RemoteOkJob[], opts: SearchOpts): RemoteOkJob[] {
     filtered = filtered.filter((j) => {
       if (!j.date) return false
       const d = new Date(j.date).getTime()
-      return !isNaN(d) && d >= cutoff
+      return !Number.isNaN(d) && d >= cutoff
     })
   }
 

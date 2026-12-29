@@ -225,7 +225,7 @@ export function marketView(root: HTMLElement, api: MarketApi, openJob: (id: stri
       const ranking = await api.ranking(selected);
       if (active !== request || !page.isConnected) return;
       selected.month = ranking.month;
-      const months = [...new Set([ranking.month, ...ranking.months])].sort().reverse();
+      const months = [...new Set([ranking.month, ...ranking.months])].sort((a, b) => a.localeCompare(b)).reverse();
       monthPicker.replaceChildren(...months.map(month => option(month, showMonth(month))));
       monthPicker.value = ranking.month;
       const scope = searchPicker.selectedOptions[0]?.textContent ?? "";

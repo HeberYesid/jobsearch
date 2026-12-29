@@ -20,7 +20,7 @@ export function marketPublicationDate(record: DateFields, legacyPostedAt: unknow
 
 export function marketFirstSeenDate(record: DateFields, legacyFirstSeen: unknown = legacyData(record)?.first_seen): string | null {
   const dates = [legacyFirstSeen, record.captured_at, record.fetched_at].map(marketDate);
-  return dates.filter(day => day !== null).sort()[0] ?? null;
+  return dates.filter(day => day !== null).sort((a, b) => a.localeCompare(b))[0] ?? null;
 }
 
 export function marketDescription(record: Pick<Observation, "text"> & { raw?: unknown }): string {

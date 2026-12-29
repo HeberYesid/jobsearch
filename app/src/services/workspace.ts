@@ -20,7 +20,7 @@ export class Workspace {
     const input = object(value);
     if (input.approved !== true) throw new AppError("CONTACT_APPROVAL_REQUIRED");
     const email = text(input.email, "email", true, 320);
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new AppError("INVALID_EMAIL");
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@.]+$/.test(email)) throw new AppError("INVALID_EMAIL");
     return this.store.insert("candidate_contact", { id: id(), name: text(input.name, "name", false, 200), email,
       phone: text(input.phone, "phone", true, 100), location: text(input.location, "location", true, 500),
       links: strings(input.links ?? []).slice(0, 10).map(link => safeUrl(link)!), approved_at: now() });
