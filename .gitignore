@@ -67,6 +67,7 @@ desktop.ini
 # Local workspace outputs and legacy private tracker
 app/dist/
 app/**/.scratch/
+app/sonar-*.info
 job_search_tracker.csv
 
 .opencode/skills/*/cli/.scratch/

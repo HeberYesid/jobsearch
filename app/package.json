@@ -21,6 +21,7 @@
     "@playwright/test": "1.66.1",
     "@types/bun": "1.5.0",
     "eslint": "10.17.0",
+    "monocart-coverage-reports": "3.3.3",
     "typescript": "5.9.3",
     "typescript-eslint": "8.77.0"
   },

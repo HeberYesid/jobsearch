@@ -190,15 +190,21 @@ jobs:
       - run: bun test ../tools/portal_normalization.test.ts
       - run: bun run test --coverage --coverage-reporter=lcov --coverage-dir=.scratch/coverage
       - run: bun ../tools/check_coverage.ts
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: lcov-app
-          path: app/sonar-app.info
-          if-no-files-found: error
-          retention-days: 2
       - run: bun run build
       - run: bun run playwright install --with-deps chromium
       - run: bun run test:e2e
+        env:
+          JOBSEARCH_BROWSER_COVERAGE: "true"
+      - run: bun app/e2e/report-browser-coverage.ts
+        working-directory: .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lcov-app
+          path: |
+            app/sonar-app.info
+            app/sonar-browser.info
+          if-no-files-found: error
+          retention-days: 2
 
   placeholder-integrity:
     if: github.repository == 'HeberYesid/jobsearch'
@@ -252,7 +258,7 @@ jobs:
           pattern: lcov-*
           merge-multiple: true
           path: reports
-      - run: test "$(find reports -name '*.info' | wc -l)" -eq 12
+      - run: test "$(find reports -name '*.info' | wc -l)" -eq 13
       - name: Analyze coverage in SonarQube Cloud EU
         uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
         env:

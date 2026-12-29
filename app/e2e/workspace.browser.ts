@@ -6,8 +6,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { captureBrowserCoverage } from "./browser-coverage";
 
 const test = base.extend({
+  page: async ({ page, baseURL }, use, testInfo) => {
+    if (process.env.JOBSEARCH_BROWSER_COVERAGE !== "true") return use(page);
+    if (!baseURL) throw new Error("Browser coverage requires a workspace URL");
+    await page.coverage.startJSCoverage({ resetOnNavigation: false });
+    await use(page);
+    await captureBrowserCoverage(page, baseURL, testInfo.outputPath("browser-coverage.json"));
+  },
   baseURL: async ({ browserName }, use) => {
     const dataDir = await mkdtemp(join(tmpdir(), "jobsearch-e2e-" + browserName + "-"));
     try {
@@ -94,11 +102,16 @@ test("Hoy muestra pendientes y abre la vacante seleccionada", async ({ page }) =
   await expect(page.locator("#job-detail h2")).toHaveText("Backend de prueba");
 });
 
-test("una vacante conecta la coincidencia, los contactos y la preparación con el resto de vistas", async ({ page }) => {
+test("una vacante conecta la coincidencia, los contactos y la preparación con el resto de vistas", async ({ page, request }) => {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
   const navigate = (view: string) => page.locator(`button[data-view="${view}"]`).click();
   const title = "Backend remoto de prueba";
+  const contact = await request.post("/api/contact", {
+    data: { approved: true, name: "Persona de prueba" },
+    headers: { "idempotency-key": crypto.randomUUID() },
+  });
+  expect(contact.status()).toBe(201);
   await page.goto("/");
   await saveVacancy(page, title, "Se requiere Python. Trabajo remoto.");
   await expect(page.getByRole("heading", { name: "Coincidencia automática" })).toBeVisible();
@@ -109,7 +122,13 @@ test("una vacante conecta la coincidencia, los contactos y la preparación con e
   await page.getByRole("button", { name: "Revisar vacante" }).click();
   await page.getByRole("button", { name: "Preparar postulación" }).click();
   await page.getByText("Documentos, historial y avances", { exact: true }).click();
-  await expect(page.getByText("Preparar formulario externo", { exact: true })).toBeVisible();
+  await page.getByText("Preparar formulario externo", { exact: true }).click();
+  await page.getByRole("button", { name: "Cargar opciones vigentes" }).click();
+  await page.getByRole("checkbox", { name: "Nombre completo · Persona de prueba" }).check();
+  await page.getByLabel("URL exacta del formulario").fill("https://example.invalid/form");
+  await page.getByLabel("ID de la extensión").fill("a".repeat(32));
+  await page.getByRole("button", { name: "Autorizar selección durante 5 minutos" }).click();
+  await expect(page.getByLabel("Código para pegar en la extensión")).toHaveValue(/^[0-9a-f-]{36}$/);
   await navigate("search");
   await expect(page.getByText(/tableros públicos de Ashby, Greenhouse, Lever y Workable/)).toBeVisible();
   await navigate("outcomes");
@@ -419,6 +438,7 @@ test("Resultados compara periodos con teclado y muestra los datos del grafico en
   await page.getByLabel(/Envíos desde/).fill("2026-01-01T00:00");
   await page.getByLabel(/Envíos hasta/).fill("2026-03-01T00:00");
   await page.getByRole("button", { name: "Actualizar informe" }).click();
+  await expect(page.getByText(/Cohorte de envíos: 2026-01-01T00:00 a 2026-03-01T00:00/)).toBeVisible();
   const chart = page.getByRole("group", { name: "Configurar gráfico" });
   const period = chart.getByRole("combobox", { name: "Frecuencia" });
   await period.press("ArrowDown");
