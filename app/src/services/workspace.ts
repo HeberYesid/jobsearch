@@ -164,14 +164,14 @@ export class Workspace {
   effectiveTimeline(applicationId: string) { return effectiveEvents(this.timeline(applicationId)); }
   event(applicationId: string, value: unknown): ApplicationEvent {
     const input = object(value), a = this.application(applicationId), key = text(input.key, "key", false, 200);
-    const previous = this.timeline(a.id).find(e => e.key === key);
+    const timeline = this.timeline(a.id), previous = timeline.find(e => e.key === key);
     if (previous) {
       if (previous.input_hash !== hash(input)) throw new AppError("IDEMPOTENCY_CONFLICT", "La clave ya corresponde a otro evento.", 409);
       return previous;
     }
     const type = choice(input.type, [...stages, "note", "download", "open_link", "next_action", "reply", "interview_round", "correction"]);
     if (type === "correction") {
-      const events = this.effectiveTimeline(a.id), target = events.find(e => e.id === input.corrects_event_id);
+      const events = effectiveEvents(timeline), target = events.find(e => e.id === input.corrects_event_id);
       if (!target) throw new AppError("CORRECTION_TARGET_NOT_FOUND");
       if (!input.notes || !input.occurred_at) throw new AppError("CORRECTION_REASON_REQUIRED");
       if (target.type === "submitted" && events.some(e => ["reply", "interview", "interview_round", "offer", "rejected"].includes(e.type))) throw new AppError("SUBMISSION_HAS_DEPENDENT_RESULTS", "Corrige primero los resultados que dependen de ese envío.");
@@ -179,7 +179,13 @@ export class Workspace {
     if (type === "submitted" && (input.asserted_completed !== true || !input.occurred_at)) throw new AppError("SUBMISSION_ASSERTION_REQUIRED");
     if (["interview", "interview_round", "offer", "rejected", "reply", "withdrawn", "closed_without_submission"].includes(type) && (!input.notes || !input.occurred_at)) throw new AppError("RESULT_REASON_REQUIRED");
     if (["reply", "interview", "interview_round", "offer", "rejected"].includes(type) && !["submitted", "interview", "offer", "rejected"].includes(a.stage)) throw new AppError("SUBMISSION_NOT_RECORDED");
-    if (type === "submitted" && ["submitted", "interview", "offer", "rejected"].includes(a.stage)) throw new AppError("ALREADY_SUBMITTED", "El envío ya está registrado.", 409);
+    if (type === "submitted" || type === "closed_without_submission") {
+      const hasSubmission = effectiveEvents(timeline).some(e => e.type === "submitted");
+      if (type === "submitted" && (hasSubmission || ["submitted", "interview", "offer", "rejected"].includes(a.stage))) {
+        throw new AppError("ALREADY_SUBMITTED", "El envío ya está registrado.", 409);
+      }
+      if (type === "closed_without_submission" && hasSubmission) throw new AppError("INVALID_TRANSITION", "La postulación ya tiene un envío registrado.");
+    }
     if (["saved", "preparing", "ready_for_review", "ready_to_submit"].includes(type) && ["submitted", "interview", "offer", "rejected", "withdrawn", "closed_without_submission"].includes(a.stage)) throw new AppError("INVALID_TRANSITION");
     const artifactIds = type === "submitted" ? strings(input.artifact_ids ?? []) : [];
     const submittedArtifacts = artifactIds.map(aid => this.store.get("artifact", aid));
@@ -189,7 +195,7 @@ export class Workspace {
       throw new AppError("SUBMISSION_CV_CONFLICT", "Selecciona el CV guardado o indica la versión externa que enviaste.");
     }
     // Preserve the original evidence when re-recording a corrected submission.
-    const priorSubmission = type === "submitted" ? this.timeline(a.id).findLast(e => e.type === "submitted") : undefined;
+    const priorSubmission = type === "submitted" ? timeline.findLast(e => e.type === "submitted") : undefined;
     const match = type === "submitted" && !priorSubmission ? jobMatch(this, a.vacancy_id).match : undefined;
     const submissionMatch = match ? {
       score: match.score, profile_version: match.profile_version, observation_id: match.observation_id,
@@ -206,7 +212,7 @@ export class Workspace {
     if (type === "next_action") { a.next_action = text(input.notes, "next_action"); a.due_at = input.due_at ? instant(input.due_at) : null; }
     if ((stages as readonly string[]).includes(type)) a.stage = type as Stage;
     if (type === "correction") {
-      const remaining = effectiveEvents([...this.timeline(a.id), event]); a.stage = "saved";
+      const remaining = effectiveEvents([...timeline, event]); a.stage = "saved";
       for (const e of remaining) if ((stages as readonly string[]).includes(e.type)) a.stage = e.type as Stage;
       const next = remaining.filter(e => e.type === "next_action").at(-1); a.next_action = next?.notes ?? null; a.due_at = typeof next?.due_at === "string" ? next.due_at : null;
     }

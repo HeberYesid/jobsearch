@@ -24,7 +24,7 @@ debe incluir `"status": "ready"`. Deja la terminal abierta y cierra con `Ctrl+C`
 - **Pruebas unitarias y de integración:** desde `app/`, ejecuta `bun run test`.
   Usa `bun run typecheck` para verificar los tipos, incluidos los de E2E.
 - **Pruebas E2E:** con Node.js 20 o superior, ejecuta desde `app/`
-  `bun run playwright install --only-shell chromium`
+  `bun run playwright install chromium` (la extensión necesita Chromium completo)
   y luego `bun run test:e2e`. Cada caso inicia un servidor local en un puerto
   libre con una base temporal y datos ficticios. Si falla, la traza se guarda en
   `app/.scratch/playwright/`. CI ejecuta las tres capas de pruebas.

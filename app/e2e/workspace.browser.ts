@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from "@playwright/test";
+import { expect, test as base, type APIRequestContext, type Page } from "@playwright/test";
 import { fork } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -47,6 +47,29 @@ const test = base.extend({
   },
 });
 
+test.describe.configure({ mode: "parallel" });
+
+async function postFixture<T>(request: APIRequestContext, path: string, data: object): Promise<T> {
+  const response = await request.post(`/api/${path}`, { data, headers: { "idempotency-key": crypto.randomUUID() } });
+  expect(response.ok(), await response.text()).toBe(true);
+  return response.json() as Promise<T>;
+}
+
+function seedVacancy(request: APIRequestContext, title: string) {
+  return postFixture<{ id: string; title: string }>(request, "jobs", { title, text: `Publicación de prueba para ${title}.`, language: "es" });
+}
+
+async function holdResponse(page: Page, path: string) {
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route(path, async route => {
+    requested.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  return { requested: requested.promise, deliver: release.resolve };
+}
+
 async function saveVacancy(page: Page, title: string, posting: string, source?: string) {
   await page.getByRole("button", { name: "Guardar vacante", exact: true }).click();
   const capture = page.getByRole("form", { name: "Guardar una vacante" });
@@ -56,6 +79,149 @@ async function saveVacancy(page: Page, title: string, posting: string, source?: 
   await capture.getByRole("button", { name: "Guardar vacante" }).click();
   await expect(page.locator("#status")).toHaveText("Vacante guardada con su texto original.");
 }
+
+test("editar el historial o cargar otro archivo invalida la propuesta", async ({ page }) => {
+  await page.addInitScript(() => {
+    const text = File.prototype.text;
+    File.prototype.text = function () {
+      if (this.name !== "anterior.csv") return text.call(this);
+      return new Promise<string>(resolve => window.addEventListener("read-old-file", () => resolve("title\nDeveloper"), { once: true }));
+    };
+  });
+  await page.goto("/");
+  await page.getByRole("button", { name: "Importar y respaldar", exact: true }).click();
+  const tracker = page.getByRole("form", { name: "Importar historial" });
+  const content = tracker.getByLabel("Contenido del archivo");
+  const preview = tracker.getByRole("button", { name: "Ver importación propuesta" });
+  const accept = page.getByRole("form", { name: "Aceptar importación" });
+  await tracker.getByLabel("Formato").selectOption("tracker");
+  await tracker.getByLabel("Nombre de la fuente").fill("Historial de prueba");
+  await content.fill("title\nDeveloper");
+  await preview.click();
+  await expect(accept.getByLabel(/Developer/)).toBeVisible();
+  await content.fill("title\nDesigner");
+  await expect(accept).toHaveCount(0);
+  await preview.click();
+  await expect(accept.getByLabel(/Designer/)).toBeVisible();
+  await page.route("**/api/imports/preview", route => route.fulfill({ status: 400, json: { error: { message: "Vista previa fallida" } } }), { times: 1 });
+  await preview.click();
+  await expect(page.locator("#status")).toHaveText("Vista previa fallida");
+  await expect(accept).toHaveCount(0);
+  await preview.click();
+  await expect(accept.getByLabel(/Designer/)).toBeVisible();
+
+  const file = tracker.getByLabel("Cargar un archivo local");
+  const oversized = { name: "grande.csv", mimeType: "text/csv", buffer: Buffer.alloc(800_001, 65) };
+  await file.setInputFiles(oversized);
+  await expect(accept).toHaveCount(0);
+  await expect(file).toHaveValue("");
+  await expect(tracker.getByLabel("Nombre de la fuente")).toHaveValue("");
+  await expect(content).toHaveValue("");
+  await expect(page.locator("#status")).toHaveText("El archivo supera el límite de 800 KB.");
+
+  await file.setInputFiles({ name: "anterior.csv", mimeType: "text/csv", buffer: Buffer.from("title\nDeveloper") });
+  await file.setInputFiles(oversized);
+  await page.evaluate(() => window.dispatchEvent(new Event("read-old-file")));
+  await expect(content).toHaveValue("");
+});
+
+test("una vista previa tardía no recupera una oferta invalidada", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Importar y respaldar", exact: true }).click();
+  await page.getByText("Importar una alerta o una oferta sin iniciar sesión", { exact: true }).click();
+  const offer = page.getByRole("form", { name: "Importar una alerta u oferta" });
+  const content = offer.getByLabel("Contenido exportado o pegado");
+  const preview = offer.getByRole("button", { name: "Previsualizar oferta" });
+  const accept = page.getByRole("form", { name: "Confirmar importación asistida" });
+  await offer.getByLabel("Formato").selectOption("text");
+  await content.fill("Developer\nCompany: Synthetic\nLocation: Remote\nApply: https://example.org/developer");
+  await preview.click();
+  await expect(accept).toBeVisible();
+  const previous = await holdResponse(page, "**/api/source-imports/preview");
+  try {
+    await preview.click();
+    await previous.requested;
+    await expect(accept).toHaveCount(0);
+    await content.fill("Designer\nCompany: Synthetic\nLocation: Remote\nApply: https://example.org/designer");
+  } finally {
+    previous.deliver();
+  }
+  await expect(preview).toBeEnabled();
+  await expect(accept).toHaveCount(0);
+  await preview.click();
+  await expect(accept).toBeVisible();
+  await expect(page.getByText("Designer", { exact: true })).toBeVisible();
+  await content.fill("Designer actualizado");
+  await expect(accept).toHaveCount(0);
+});
+
+test("Buscar no cambia el contenido, el foco ni la carga de Mi perfil al responder tarde", async ({ page }) => {
+  await page.goto("/");
+  const sources = await holdResponse(page, "**/api/sources");
+  const contact = await holdResponse(page, "**/api/contact");
+  const search = page.getByRole("button", { name: "Buscar", exact: true });
+  const profile = page.getByRole("button", { name: "Mi perfil", exact: true });
+  const main = page.locator("#content");
+  try {
+    await search.click();
+    await sources.requested;
+    await profile.click();
+    await contact.requested;
+    sources.deliver();
+    await expect(search).toBeEnabled();
+    await expect(main).toHaveAttribute("aria-busy", "true");
+  } finally {
+    sources.deliver();
+    contact.deliver();
+  }
+  await expect(profile).toBeEnabled();
+  await expect(main).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByRole("heading", { name: "Mi perfil", exact: true })).toBeFocused();
+  await expect(page.getByText("Añadir a mi perfil", { exact: true })).toBeVisible();
+  await expect(page.getByRole("form", { name: "Buscar oportunidades públicas" })).toHaveCount(0);
+});
+
+test("la última vacante conserva el foco y el selector incluye duplicados de otra página", async ({ page, request }) => {
+  const first = await seedVacancy(request, "Vacante A");
+  await seedVacancy(request, "Vacante B");
+  const candidates = Array.from({ length: 99 }, (_, index) => ({
+    id: `candidate-${index + 1}`, title: `Vacante candidata ${index + 1}`, source: "manual",
+  }));
+  const last = candidates.at(-1)!;
+  await page.route(url => url.pathname === "/api/jobs" && url.searchParams.has("offset"), async route => {
+    if (new URL(route.request().url()).searchParams.get("offset") === "100") {
+      await route.fulfill({ json: { items: [last], total: 101 } });
+      return;
+    }
+    const response = await route.fetch();
+    const body = await response.json() as { items: { id: string }[] };
+    await route.fulfill({ response, json: { items: [...body.items, ...candidates.slice(0, -1)], total: 101 } });
+  });
+  await page.goto("/");
+  const previous = await holdResponse(page, `**/api/jobs/${first.id}`);
+  const firstRow = page.getByRole("button", { name: /^Vacante A/ });
+  const secondRow = page.getByRole("button", { name: /^Vacante B/ });
+  const heading = page.getByRole("heading", { name: "Vacante B", exact: true });
+  const detail = page.locator("#job-detail");
+  try {
+    await firstRow.click();
+    await previous.requested;
+    await secondRow.click();
+    await expect(heading).toBeFocused();
+    await expect(secondRow).toBeEnabled();
+  } finally {
+    previous.deliver();
+  }
+  await expect(firstRow).toBeEnabled();
+  await expect(detail).not.toHaveAttribute("aria-busy", "true");
+  await expect(heading).toBeFocused();
+  await expect(detail.getByRole("heading", { name: "Vacante A", exact: true })).toHaveCount(0);
+  await detail.getByText("Revisar un posible duplicado", { exact: true }).click();
+  const select = detail.getByLabel("Otra vacante a revisar");
+  await expect(select.locator("option")).toHaveCount(101);
+  await select.selectOption(last.id);
+  await expect(select).toHaveValue(last.id);
+});
 
 test("Buscar permite corregir las fuentes y recuperarse de una consulta fallida", async ({ page }) => {
   await page.goto("/");
@@ -297,6 +463,8 @@ test("una evaluación guarda la cita revisada y reaparece al reabrir la vacante"
 test("el siguiente paso y el historial sobreviven una recarga sin registrar un envío", async ({ page }) => {
   const title = "Analista de datos de prueba";
   const nextAction = "Revisar si solicitan carta de presentación";
+  const revisedAction = "Revisar el borrador de la carta";
+  const localDate = "2030-06-14T09:45";
   const status = page.locator("#status");
   await page.goto("/");
   await saveVacancy(page, title, "Se requiere SQL.");
@@ -305,9 +473,13 @@ test("el siguiente paso y el historial sobreviven una recarga sin registrar un e
   await expect(status).toHaveText("Preparación registrada. El envío sigue pendiente.");
   await page.getByRole("button", { name: "Definir siguiente paso" }).click();
   const nextNotes = page.getByLabel("Qué harás después (obligatorio)");
+  const due = page.getByLabel("Fecha y hora local");
+  const save = page.getByRole("button", { name: "Guardar siguiente paso" });
+  const edit = page.getByRole("button", { name: "Editar siguiente paso" });
   await expect(nextNotes).toBeFocused();
   await nextNotes.fill(nextAction);
-  await page.getByRole("button", { name: "Guardar siguiente paso" }).click();
+  await due.fill(localDate);
+  await save.click();
   await expect(status).toHaveText("Siguiente paso guardado.");
 
   await page.reload();
@@ -315,9 +487,109 @@ test("el siguiente paso y el historial sobreviven una recarga sin registrar un e
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   await expect(page.getByText("En preparación", { exact: true })).toBeVisible();
   await expect(page.getByText(nextAction, { exact: true })).toBeVisible();
-  await page.getByText("Documentos, historial y avances", { exact: true }).click();
+
+  await edit.click();
+  await expect(due).toHaveValue(localDate);
+  await nextNotes.fill(revisedAction);
+  await save.click();
+  await expect(status).toHaveText("Siguiente paso guardado.");
+  await expect(page.locator(".next-step-value")).toHaveText(revisedAction);
+  await edit.click();
+  await expect(due).toHaveValue(localDate);
+  await due.fill("");
+  await save.click();
+  await expect(status).toHaveText("Siguiente paso guardado.");
+
+  await page.reload();
+  await page.getByRole("button", { name: "Postulaciones", exact: true }).click();
+  await expect(page.getByText("En preparación", { exact: true })).toBeVisible();
+  await edit.click();
+  await expect(nextNotes).toHaveValue(revisedAction);
+  await expect(due).toHaveValue("");
   await page.getByText("Historial", { exact: true }).click();
   await expect(page.getByRole("listitem").filter({ hasText: `Siguiente paso: ${nextAction}` })).toHaveCount(1);
+});
+
+test("Postulaciones pide orden descendente y conserva la página y la fecha al editar", async ({ page, request }) => {
+  const older = await seedVacancy(request, "Postulación anterior");
+  const middle = await seedVacancy(request, "Postulación intermedia");
+  const newer = await seedVacancy(request, "Postulación reciente");
+  const previous = await postFixture<{ id: string }>(request, "applications", { vacancy_id: older.id });
+  const next = await postFixture<{ id: string }>(request, "applications", { vacancy_id: middle.id });
+  const latest = await postFixture<{ id: string }>(request, "applications", { vacancy_id: newer.id });
+  const events = `applications/${previous.id}/events`;
+  const dueAt = "2026-12-20T15:45:39.125Z";
+  await postFixture(request, events, { type: "next_action", key: "seed-step", notes: "Revisar los documentos", due_at: dueAt });
+  const queries: string[] = [];
+  await page.route(url => url.pathname === "/api/applications" && url.searchParams.has("offset"), async route => {
+    const url = new URL(route.request().url());
+    queries.push(`${url.searchParams.get("order")}:${url.searchParams.get("offset")}`);
+    const second = url.searchParams.get("offset") === "100";
+    url.searchParams.set("offset", "0");
+    const response = await route.fetch({ url: url.href });
+    const body = await response.json() as { items: { id: string; due_at: string | null }[] };
+    const ids = second ? [previous.id] : [latest.id, next.id];
+    await route.fulfill({ response, json: { items: ids.map(id => body.items.find(item => item.id === id)), total: 101 } });
+  });
+
+  await page.goto("/");
+  await page.getByRole("button", { name: "Postulaciones", exact: true }).click();
+  const headings = page.locator("#content .application h2");
+  await expect(headings).toHaveText([newer.title, middle.title]);
+  await page.getByRole("button", { name: "Siguiente página de postulaciones" }).click();
+  await expect(headings).toHaveText([older.title]);
+  const edit = page.getByRole("button", { name: "Editar siguiente paso" });
+  const save = page.getByRole("button", { name: "Guardar siguiente paso" });
+  const due = page.getByLabel("Fecha y hora local");
+  const local = await page.evaluate(value => {
+    const date = new Date(value);
+    const part = (number: number) => String(number).padStart(2, "0");
+    return `${date.getFullYear()}-${part(date.getMonth() + 1)}-${part(date.getDate())}T${part(date.getHours())}:${part(date.getMinutes())}`;
+  }, dueAt);
+  await edit.click();
+  await expect(due).toHaveValue(local);
+  await page.getByLabel("Qué harás después").fill("Actualizar los documentos");
+  const edited = page.waitForResponse(`**/api/${events}`);
+  await save.click();
+  expect((await edited).request().postDataJSON()).toMatchObject({ due_at: dueAt });
+  await expect(page.getByText("Actualizar los documentos", { exact: true })).toBeVisible();
+  await expect(headings).toHaveText([older.title]);
+
+  await edit.click();
+  await due.fill("");
+  const cleared = page.waitForResponse(`**/api/${events}`);
+  await save.click();
+  expect((await cleared).request().postDataJSON()).toMatchObject({ due_at: null });
+  await expect(page.locator("#status")).toHaveText("Siguiente paso guardado.");
+  await edit.click();
+  await expect(due).toHaveValue("");
+  expect(queries).toEqual(["desc:0", "desc:100", "desc:100", "desc:100"]);
+});
+
+test("un envío efectivo bloquea otro envío y el cierre sin envío tras retirar la postulación", async ({ page, request }) => {
+  const job = await seedVacancy(request, "Postulación retirada de prueba");
+  const app = await postFixture<{ id: string }>(request, "applications", { vacancy_id: job.id });
+  const events = `applications/${app.id}/events`;
+  const sent = await postFixture<{ id: string }>(request, events, { type: "submitted", key: "sent", asserted_completed: true, occurred_at: "2026-12-10T15:00:00Z" });
+  await postFixture(request, events, { type: "withdrawn", key: "withdrawn", notes: "Retiro registrado", occurred_at: "2026-12-11T15:00:00Z" });
+  await page.goto("/");
+  const applications = page.getByRole("button", { name: "Postulaciones", exact: true });
+  const more = page.getByText("Documentos, historial y avances", { exact: true });
+  const progress = page.getByText("Registrar un avance o resultado", { exact: true });
+  const send = page.getByText("Ya completé el envío", { exact: true });
+  const close = page.getByLabel("Tipo de avance").locator('option[value="closed_without_submission"]');
+  await applications.click();
+  await more.click();
+  await progress.click();
+  await expect(send).toHaveCount(0);
+  await expect(close).toHaveCount(0);
+
+  await postFixture(request, events, { type: "correction", key: "corrected", corrects_event_id: sent.id, notes: "El envío se registró por error", occurred_at: "2026-12-12T15:00:00Z" });
+  await applications.click();
+  await more.click();
+  await progress.click();
+  await expect(send).toBeVisible();
+  await expect(close).toHaveCount(1);
 });
 
 test("en móvil, filtrar y volver al listado mantiene el contexto y el foco", async ({ page }) => {

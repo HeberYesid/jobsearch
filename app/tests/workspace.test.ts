@@ -212,4 +212,27 @@ test("correcting an incorrectly recorded submission appends history and removes 
   expect(w.timeline(a.id).find(e => e.id === sent.id)?.type).toBe("submitted");
   expect(w.effectiveTimeline(a.id).some(e => e.type === "submitted")).toBe(false);
   expect(w.timeline(a.id)).toHaveLength(3);
+  expect(w.event(a.id, { type: "submitted", asserted_completed: true, occurred_at: "2026-11-10T12:02:00Z", key: "replacement" }).type).toBe("submitted");
+});
+
+test("an effective submission blocks closing without submission and a second submission after withdrawal", () => {
+  const w = workspace(), a = w.prepare(w.captureJob({ title: "Synthetic", text: "Test", language: "en" }).id);
+  const occurred_at = "2026-11-10T12:00:00Z";
+  const submission = { type: "submitted", asserted_completed: true, occurred_at, key: "original" };
+  const closed = { type: "closed_without_submission", notes: "Candidate closed the application", occurred_at, key: "closed" };
+  const sent = w.event(a.id, submission);
+  const expectBlocked = () => {
+    const application = w.application(a.id), history = w.timeline(a.id);
+    expect(() => w.event(a.id, closed)).toThrow(expect.objectContaining({ code: "INVALID_TRANSITION" }));
+    expect(() => w.event(a.id, { ...submission, key: "duplicate" })).toThrow(expect.objectContaining({ code: "ALREADY_SUBMITTED" }));
+    expect(w.application(a.id)).toEqual(application);
+    expect(w.timeline(a.id)).toEqual(history);
+  };
+  expectBlocked();
+  w.event(a.id, { type: "withdrawn", notes: "Candidate withdrew", occurred_at, key: "withdrawn" });
+  expectBlocked();
+  expect(w.event(a.id, submission)).toEqual(sent);
+  w.event(a.id, { type: "correction", corrects_event_id: sent.id, notes: "Candidate recorded the submission by mistake", occurred_at, key: "correction" });
+  expect(w.event(a.id, closed).type).toBe("closed_without_submission");
+  expect(w.application(a.id).stage).toBe("closed_without_submission");
 });

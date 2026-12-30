@@ -17,6 +17,10 @@ test("CLI sends structured commands to loopback and renders server results", asy
       if (path === "/api/sources") return Response.json(["indeed", "linkedin"]);
       if (path === "/api/health") return Response.json({ error: { code: "BUSY", message: "Busy" } }, { status: 503 });
       if (path === "/api/jobs") return Response.json({ items: [{ id: "a", title: "Engineer\n\t\x1b" }, { id: "b" }] });
+      if (["/api/jobs", "/api/applications"].includes(url.pathname) && url.search) {
+        const offset = Number(url.searchParams.get("offset")), limit = Number(url.searchParams.get("limit"));
+        return Response.json({ items: ["first", "second"].slice(offset, offset + limit), total: 2, offset, limit });
+      }
       return Response.json([]);
     },
   });
@@ -30,6 +34,15 @@ test("CLI sends structured commands to loopback and renders server results", asy
     expect(output).toHaveBeenLastCalledWith("indeed\nlinkedin");
     await main(["applications", "--format=table"]);
     expect(output).toHaveBeenLastCalledWith("(sin resultados)");
+    for (const command of ["jobs", "applications"]) {
+      expect(await main([command, "--offset", "1", "--limit=1"])).toEqual({ items: ["second"], total: 2, offset: 1, limit: 1 });
+      expect(requests.at(-1)?.path).toBe(`/api/${command}?offset=1&limit=1`);
+      const count = requests.length;
+      for (const flag of ["--offset=-1", "--offset=9007199254740992", "--limit=0", "--limit=1.5", "--limit=101"]) {
+        await expect(main([command, flag])).rejects.toMatchObject({ code: "BAD_ARG" });
+      }
+      expect(requests).toHaveLength(count);
+    }
     await main(["report"]);
     expect(requests.at(-1)?.path).toBe("/api/report?format=json");
     await main(["search", "--source=linkedin", "--location", "Remote", "--query=Java,Go", "Python",
@@ -42,9 +55,10 @@ test("CLI sends structured commands to loopback and renders server results", asy
     expect(requests.at(-1)?.body).toEqual({ preset_id: "saved", opt_in: false });
     await main(["rank", "--all", "--top=2", "--limit=3", "--focus=backend"]);
     expect(requests.at(-1)).toMatchObject({ path: "/api/rank", body: { all: true, top: 2, limit: 3, focus: "backend" } });
-    await main(["detail", "abc123", "--source=indeed", "--opt-in"]);
+    await main(["detail", "--source", "indeed", "--opt-in", "abc123"]);
     expect(requests.at(-1)).toMatchObject({ path: "/api/source-details", body: { source: "indeed", id_or_url: "abc123", opt_in: true } });
-    const keys = requests.slice(4).map(request => request.key);
+    const keys = requests.filter(request => request.body !== null).map(request => request.key);
+    expect(keys).toHaveLength(4);
     expect(keys.every(Boolean)).toBe(true);
     expect(new Set(keys).size).toBe(4);
     await expect(main([])).rejects.toMatchObject({ status: 503, code: "BUSY", message: "Busy" });

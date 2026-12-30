@@ -11,8 +11,10 @@ export class CliError extends Error {
 type Parsed = { command: string; flags: Record<string, string | boolean>; positionals: string[] };
 const commands = new Set(["health", "jobs", "applications", "sources", "search", "detail", "rank", "report"]);
 const common = new Set(["format"]);
+const pagination = new Set(["format", "offset", "limit"]);
+const booleanFlags = new Set(["all", "include-details", "opt-in"]);
 const commandFlags: Record<string, Set<string>> = {
-  health: common, jobs: common, applications: common, sources: common,
+  health: common, jobs: pagination, applications: pagination, sources: common,
   search: new Set(["format", "source", "query", "location", "jobage", "jobage-minutes", "remote", "page", "limit", "include-details", "opt-in", "preset"]),
   detail: new Set(["format", "source", "opt-in"]),
   rank: new Set(["format", "all", "limit", "top", "focus"]),
@@ -28,10 +30,14 @@ function parseArgs(args: string[]): Parsed {
     if (!token.startsWith("--")) { positionals.push(token); continue; }
     const raw = token.slice(2), equal = raw.indexOf("="), key = (equal >= 0 ? raw.slice(0, equal) : raw).toLowerCase();
     if (!key || !allowed.has(key)) throw new CliError("UNKNOWN_FLAG", `Bandera desconocida: --${key}`);
-    if (equal >= 0) { flags[key] = raw.slice(equal + 1); continue; }
-    const next = args[i + 1];
-    if (next === undefined || next.startsWith("--")) flags[key] = true;
-    else { flags[key] = next; i++; }
+    const next = equal >= 0 ? raw.slice(equal + 1) : args[i + 1];
+    if (equal < 0 && booleanFlags.has(key) && next !== "true" && next !== "false") {
+      flags[key] = true;
+      continue;
+    }
+    if (!next || (equal < 0 && next.startsWith("--"))) throw new CliError("BAD_ARG", `--${key} requiere un valor.`);
+    flags[key] = next;
+    if (equal < 0) i++;
   }
   return { command, flags, positionals };
 }
@@ -138,7 +144,15 @@ export async function main(args: string[]) {
   let value: unknown;
   if (["health", "jobs", "applications", "sources"].includes(parsed.command)) {
     const paths: Record<string, string> = { health: "/api/health", jobs: "/api/jobs", applications: "/api/applications", sources: "/api/sources" };
-    value = await callServer(paths[parsed.command]!);
+    const query = new URLSearchParams();
+    if (parsed.command === "jobs" || parsed.command === "applications") {
+      const offset = numberFlag(parsed.flags, "offset"), limit = numberFlag(parsed.flags, "limit");
+      if (offset !== undefined && !Number.isSafeInteger(offset)) throw new CliError("BAD_ARG", "--offset debe ser un entero seguro.");
+      if (limit !== undefined && (limit < 1 || limit > 100)) throw new CliError("BAD_ARG", "--limit debe estar entre 1 y 100.");
+      if (offset !== undefined) query.set("offset", String(offset));
+      if (limit !== undefined) query.set("limit", String(limit));
+    }
+    value = await callServer(paths[parsed.command]! + (query.size ? `?${query}` : ""));
   } else if (parsed.command === "search") {
     value = await callServer("/api/search-runs", { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID() }, body: JSON.stringify(searchBody(parsed)) });
   } else if (parsed.command === "rank") {

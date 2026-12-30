@@ -122,6 +122,7 @@ export async function route(w: Workspace, request: Request, search: SearchCoordi
         const offset = Math.max(0, Math.trunc(Number(url.searchParams.get("offset")) || 0)), limit = Math.min(100, Math.max(1, Math.trunc(Number(url.searchParams.get("limit")) || 50)));
         if (path === "/api/applications") {
           const rows = w.store.list("application");
+          if (url.searchParams.get("order") === "desc") rows.reverse();
           return json({ items: rows.slice(offset, offset + limit), total: rows.length, offset, limit });
         }
         const mode = url.searchParams.get("recency"), window = url.searchParams.get("window_hours");

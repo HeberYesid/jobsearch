@@ -27,6 +27,9 @@ export class Schedules {
     if (!selected.length || !keywords.length || keywords.length > 20 || new Set(selected).size !== selected.length) throw new AppError("INVALID_SCHEDULE_CRITERIA");
     const previous = input.id ? this.store.get<Schedule>("schedule", text(input.id, "id")) : null;
     if (input.id && !previous) throw new AppError("SCHEDULE_NOT_FOUND");
+    if (input.enabled === true && selected.some(source => !this.search.autoEligible(source))) {
+      throw new AppError("INVALID_SCHEDULE_CRITERIA", "La programación activa solo admite fuentes de búsqueda automática.");
+    }
     const schedule: Schedule = { id: previous?.id ?? id(), sources: selected, keywords, frequency_hours: hours, enabled: input.enabled === true,
       timezone: "America/Bogota", next_due_at: new Date(this.clock() + hours * 3_600_000).toISOString(), missed_intervals: previous?.missed_intervals ?? 0,
       last_run_id: previous?.last_run_id ?? null, last_outcome: previous?.last_outcome ?? null };

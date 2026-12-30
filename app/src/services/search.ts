@@ -28,7 +28,7 @@ export class SearchCoordinator {
   private policy(source: SourceId): { id: SourceId; state?: string; mode?: string; enabled?: boolean; version?: number; [key: string]: unknown } {
     return sources[source] as unknown as { id: SourceId; state?: string; mode?: string; enabled?: boolean; version?: number; [key: string]: unknown };
   }
-  private autoEligible(source: SourceId) {
+  autoEligible(source: SourceId) {
     const policy = this.policy(source);
     return policy.state ? policy.enabled === true && policy.state === "admitted" && ["public_api", "rss"].includes(String(policy.mode)) : policy.enabled === true;
   }

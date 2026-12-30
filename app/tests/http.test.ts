@@ -24,6 +24,27 @@ test("job recency filters before pagination and keeps the default order and enve
   expect((await get("recency=published&window_hours=12")).status).toBe(400);
 });
 
+test("application pages apply descending order to all records before slicing", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "jobsearch-application-pages-"));
+  cleanup.push(() => rmSync(dir, { recursive: true, force: true }));
+  const app = startServer({ dataDir: dir, port: 0 });
+  cleanup.push(() => app.close());
+  const items: Application[] = Array.from({ length: 103 }, (_, index) => ({
+    id: `application-${index}`, vacancy_id: `job-${index}`, observation_id: `observation-${index}`,
+    stage: "preparing", profile_version: null, created_at: "2026-11-10T15:30:00Z", next_action: null, due_at: null,
+  }));
+  app.store.atomic(() => { for (const item of items) app.store.insert("application", item); });
+  const get = async (query: string) => {
+    const response = await fetch(new URL(`api/applications?${query}`, app.url));
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const descending = items.toReversed();
+  expect(await get("order=desc&limit=100")).toEqual({ items: descending.slice(0, 100), total: 103, offset: 0, limit: 100 });
+  expect(await get("order=desc&offset=100&limit=100")).toEqual({ items: descending.slice(100), total: 103, offset: 100, limit: 100 });
+  expect(await get("offset=100&limit=100")).toEqual({ items: items.slice(100), total: 103, offset: 100, limit: 100 });
+});
+
 test("el servidor conserva el puerto preferido y solo cambia si está ocupado", async () => {
   const dir = mkdtempSync(join(tmpdir(), "jobsearch-ports-"));
   cleanup.push(() => rmSync(dir, { recursive: true, force: true }));

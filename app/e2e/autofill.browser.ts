@@ -9,6 +9,7 @@ test("previews without filling and only fills selected, unchanged contact fields
   await page.route(target, route => route.fulfill({
     contentType: "text/html",
     body: `<form onsubmit="throw new Error('Unexpected submission')">
+      <input type="hidden" id="csrf" name="csrf" value="synthetic-csrf">
       <label>Full name <input id="name" autocomplete="name"></label>
       <label>Email <input id="email" type="email"></label>
       <label>Phone <input id="phone" type="tel" value="existing"></label>
@@ -23,10 +24,12 @@ test("previews without filling and only fills selected, unchanged contact fields
   );
   const keys = ["name", "email", "phone"];
   expect(await run("preview", keys)).toEqual([{ key: "name", label: "Full name" }, { key: "email", label: "Email" }]);
+  await expect(page.locator("#csrf")).toHaveValue("synthetic-csrf");
   await expect(page.locator("#name")).toHaveValue("");
   await page.locator("#email").evaluate(input => input.replaceWith(input.cloneNode()));
   expect(await run("apply", ["name", "email"], { name: "Example Person", email: "test@example.invalid" })).toEqual(["name"]);
   await expect(page.locator("#name")).toHaveValue("Example Person");
+  await expect(page.locator("#csrf")).toHaveValue("synthetic-csrf");
   await expect(page.locator("#email")).toHaveValue("");
   await expect(page.locator("#phone")).toHaveValue("existing");
   await expect(page.locator("#identity")).toHaveValue("");

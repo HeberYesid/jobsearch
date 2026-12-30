@@ -30,6 +30,7 @@ export function inspectForm(target, language, keys, operation, token, values = {
     const matches = [];
     const all = controls();
     for (const input of all) {
+      if (input.type === "hidden") continue;
       const caption = label(input);
       if (!safe(input, caption, autocomplete[key])) continue;
       if (contactTypes[key]?.includes(input.type) && labels[key].includes(normalize(caption))) {

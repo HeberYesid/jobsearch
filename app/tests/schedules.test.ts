@@ -7,6 +7,22 @@ import { Workspace } from "../src/services/workspace";
 import { SearchCoordinator } from "../src/services/search";
 import { Schedules } from "../src/services/schedules";
 
+test("only eligible sources can be scheduled and legacy schedules can be disabled", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "jobsearch-schedule-sources-")), store = new Store(directory);
+  const scheduler = new Schedules(store, new SearchCoordinator(new Workspace(store)));
+  try {
+    const input = { sources: ["remotive", "indeed"], keywords: ["backend"], frequency_hours: 6 };
+    expect(() => scheduler.save({ ...input, enabled: true })).toThrow(expect.objectContaining({ code: "INVALID_SCHEDULE_CRITERIA" }));
+    expect(scheduler.list()).toEqual([]);
+    const draft = scheduler.save(input);
+    expect(() => scheduler.save({ ...draft, enabled: true })).toThrow(expect.objectContaining({ code: "INVALID_SCHEDULE_CRITERIA" }));
+    expect(scheduler.list()).toEqual([draft]);
+    store.update("schedule", { ...draft, enabled: true });
+    expect(scheduler.save({ ...draft, enabled: false })).toMatchObject({ id: draft.id, enabled: false, sources: input.sources });
+    expect(scheduler.save({ ...draft, enabled: true, sources: ["remotive"] }).enabled).toBe(true);
+  } finally { await scheduler.close(); store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
 test("una búsqueda manual en curso deja el intervalo pendiente para el siguiente intento", async () => {
   const directory = mkdtempSync(join(tmpdir(), "jobsearch-schedule-busy-")), store = new Store(directory);
   let time = Date.now(), release!: () => void;

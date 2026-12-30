@@ -5,6 +5,7 @@ import { developmentKeywords } from "../domain/development-search";
 import type { Job, JobDate, JobDates } from "../domain/jobs";
 import { answerBank, vacancyAutofill } from "./autofill";
 import type { Application, ApplicationEvent, DeliveryItem } from "../domain/applications";
+import { effectiveEvents } from "../domain/applications";
 import type { Contact, Profile } from "../domain/profile";
 import { occupationalScopes } from "../domain/occupational-scopes";
 import type { Packet, NotesPreview } from "../services/assistant-packets";
@@ -35,7 +36,9 @@ import { networkingView } from "./networking";
 
 initializeTheme();
 
-const root = document.querySelector<HTMLElement>("#content")!;
+let activeRoot = document.querySelector<HTMLElement>("#content")!;
+let detailRevision = 0;
+let applicationsRevision = 0;
 const status = document.querySelector<HTMLElement>("#status")!;
 const title = document.querySelector<HTMLElement>("#page-title")!;
 const pageActions = document.querySelector<HTMLElement>("#page-actions")!;
@@ -74,7 +77,6 @@ for (const node of document.querySelectorAll<HTMLButtonElement>("nav [data-view]
   const path = navPaths[node.dataset.view!];
   if (path) node.querySelector(".nav-symbol")?.append(icon(path));
 }
-let profiles: Profile[] = [];
 const labels: Record<string, string> = { preparing: "En preparación", saved: "Guardada", ready_for_review: "Lista para revisar", ready_to_submit: "Lista para enviar", submitted: "Enviada", interview: "Entrevista", offer: "Oferta", rejected: "Rechazada", withdrawn: "Retirada", closed_without_submission: "Cerrada sin envío", note: "Nota", next_action: "Siguiente paso", download: "Descarga local", open_link: "Enlace abierto", reply: "Respuesta recibida", interview_round: "Ronda de entrevista", declared: "Declarada", artifact_observed: "Artefacto observado", run_observed: "Ejecución observada", conflicted: "Con evidencia contradictoria", unresolved: "Sin resolver" };
 const label = (value: string) => labels[value] ?? value;
 async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -133,6 +135,7 @@ function organizeSearchForm(f: HTMLFormElement) {
   }, true);
 }
 async function busy(node: HTMLButtonElement, action: () => unknown) {
+  if (node.disabled) return;
   node.disabled = true; status.textContent = "";
   try { await action(); } catch (error) {
     if (!node.isConnected) return;
@@ -173,15 +176,22 @@ function badge(text: string, tier?: string) {
   const node = el("span", text, "job-state"); if (tier) node.dataset.tier = tier; return node;
 }
 function jobListFocus() {
-  const layout = document.querySelector<HTMLElement>(".split");
+  detailRevision++;
+  activeRoot.querySelector("#job-detail")?.removeAttribute("aria-busy");
+  const layout = activeRoot.querySelector<HTMLElement>(".split");
   layout?.classList.remove("has-selection");
-  (document.querySelector<HTMLButtonElement>(".job-row[aria-current]") ?? document.querySelector<HTMLElement>(".list-heading"))?.focus();
+  (layout?.querySelector<HTMLButtonElement>(".job-row[aria-current]") ?? layout?.querySelector<HTMLElement>(".list-heading"))?.focus();
+}
+function backToJobs() {
+  const back = button("Volver a las vacantes", jobListFocus); back.className = "back-to-list";
+  back.prepend(icon("m15 6-6 6 6 6 M9 12h12", "button-icon"));
+  return back;
 }
 function download(name: string, content: string, mime = "application/json") {
   const url = URL.createObjectURL(new Blob([content], { type: mime })); const a = el("a"); a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 function anchor(url: string, text: string) { const a = el("a", text); a.href = url; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; }
-async function loadProfiles() { profiles = (await api<{ items: Profile[] }>("profile/versions")).items; }
+async function loadProfiles() { return (await api<{ items: Profile[] }>("profile/versions")).items; }
 
 function dateText(date: JobDate) {
   if (date.precision === "instant") return `${displayTime(date.value)} (Bogotá)`;
@@ -198,9 +208,13 @@ function dateFacts(dates?: JobDates) {
 const colombiaLabels = { compatible: "Admite Colombia según la fuente", incompatible: "Ubicación o modalidad incompatible con el piloto", unknown: "Disponibilidad para Colombia por confirmar" };
 
 async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
+  const root = activeRoot;
   root.replaceChildren();
   const f = form("Guardar una vacante", "Guardar vacante", async data => {
-    const j = await api<Job>("jobs", Object.fromEntries(data)); await jobs(); await jobDetail(j.id); status.textContent = "Vacante guardada con su texto original.";
+    const j = await api<Job>("jobs", Object.fromEntries(data));
+    if (!f.isConnected) return;
+    await jobs(); if (!root.isConnected) return;
+    await jobDetail(j.id, "Vacante guardada con su texto original.");
   });
   field(f, "title", "Cargo", "text", true); field(f, "company", "Empresa"); field(f, "url", "Enlace de origen", "url");
   field(f, "text", "Texto completo de la vacante", "textarea", true);
@@ -245,6 +259,7 @@ async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
   const query = new URLSearchParams({ limit: "100", offset: String(page * 100) });
   if (mode) { query.set("recency", mode); query.set("window_hours", hours); }
   const { items, total } = await api<{ items: (Job & { dates?: JobDates; current_evaluation: { tier: string } | null })[]; total: number }>(`jobs?${query}`);
+  if (!root.isConnected) return;
   if (total || mode) root.append(filterBar);
   const results = el("h2", undefined, "list-heading");
   results.append(document.createTextNode(mode ? `Vacantes en ${hours} horas ` : "Vacantes guardadas "), el("span", String(total), "list-count"));
@@ -300,15 +315,36 @@ async function jobs(page = 0, mode = "", hours = "24", focusResults = false) {
   layout.append(listPanel, detail); root.append(layout);
   if (focusResults) results.focus();
 }
-async function jobDetail(jobId: string) {
+async function jobDetail(jobId: string, message?: string) {
+  const panel = activeRoot.querySelector<HTMLElement>("#job-detail");
+  if (!panel) return;
+  const revision = ++detailRevision;
+  const isCurrent = () => revision === detailRevision && panel.isConnected;
+  panel.replaceChildren(backToJobs(), el("p", "Cargando vacante…"));
+  panel.setAttribute("aria-busy", "true");
+  try {
+    await renderJobDetail(jobId, panel, isCurrent);
+    if (isCurrent() && message) status.textContent = message;
+  } catch (error) {
+    if (isCurrent()) {
+      status.textContent = error instanceof Error ? error.message : "No se pudo abrir la vacante.";
+      panel.replaceChildren(el("p", status.textContent, "field-error"));
+      jobListFocus();
+    }
+  } finally {
+    if (isCurrent()) panel.removeAttribute("aria-busy");
+  }
+}
+
+async function renderJobDetail(jobId: string, panel: HTMLElement, isCurrent: () => boolean) {
   const { job, observations, dates, match, disposition } = await api<{ job: Job; observations: Job[]; dates?: JobDates; match: AutoMatch; disposition: MatchDisposition }>(`jobs/${jobId}`);
-  const panel = document.querySelector<HTMLElement>("#job-detail")!; panel.classList.remove("detail-empty");
-  document.querySelector(".split")?.classList.add("has-selection");
-  document.querySelectorAll<HTMLButtonElement>(".job-row").forEach(row => { if (row.dataset.jobId === jobId) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current"); });
-  const back = button("Volver a las vacantes", jobListFocus); back.className = "back-to-list";
-  back.prepend(icon("m15 6-6 6 6 6 M9 12h12", "button-icon"));
+  if (!isCurrent()) return;
+  panel.classList.remove("detail-empty");
+  const layout = panel.closest(".split")!;
+  layout.classList.add("has-selection");
+  layout.querySelectorAll<HTMLButtonElement>(".job-row").forEach(row => { if (row.dataset.jobId === jobId) row.setAttribute("aria-current", "true"); else row.removeAttribute("aria-current"); });
   const heading = el("h2", job.title); heading.tabIndex = -1;
-  panel.replaceChildren(back, heading, el("p", job.company ?? "Empresa sin indicar", "job-company"));
+  panel.replaceChildren(backToJobs(), heading, el("p", job.company ?? "Empresa sin indicar", "job-company"));
   const facts = el("dl", undefined, "job-facts");
   const source = job.attribution ?? (job.source === "manual" ? "Captura manual" : job.source);
   const entries = [["Ubicación", job.location ?? "Sin indicar"], ["Salario", job.salary ?? "Sin indicar"]];
@@ -337,8 +373,9 @@ async function jobDetail(jobId: string) {
   if (job.source === "remoteok") provenance.append(el("p", "Fuente: Remote OK. El enlace original y el enlace de postulación se conservan por separado."));
   const actions = el("div", undefined, "detail-actions"), prepare = button("Preparar postulación", async () => {
     const application = await api<Application>("applications", { vacancy_id: job.id });
+    if (!isCurrent()) return;
     await show("applications");
-    status.textContent = application.stage === "preparing" ? "Preparación registrada. El envío sigue pendiente." : `Abriste una postulación existente. Estado: ${label(application.stage)}.`;
+    if (activeRoot.dataset.view === "applications") status.textContent = application.stage === "preparing" ? "Preparación registrada. El envío sigue pendiente." : `Abriste una postulación existente. Estado: ${label(application.stage)}.`;
   }); prepare.className = "primary";
   actions.append(prepare);
   if (job.url) actions.append(anchor(job.url, job.source === "getonboard" ? "Ver oferta y postular en Get on Board" : job.source === "himalayas" ? "Ver la publicación en Himalayas" : "Publicación original"));
@@ -359,32 +396,47 @@ async function jobDetail(jobId: string) {
   actions.append(button("Networking de la vacante", () => show("networking", true, { networkingVacancyId: job.id })));
   panel.append(facts, availabilityLabel, actions, matchingPanel(match, disposition, async value => {
     await api(`jobs/${job.id}/match-disposition`, { disposition: value });
-    if (panel.isConnected) await jobDetail(job.id);
+    if (isCurrent()) await jobDetail(job.id);
   }), reading, provenance, jobSkillsView(marketApi, job.id, job.language), hiringContactView(job.id));
   heading.focus({ preventScroll: true });
   if (matchMedia("(max-width: 820px)").matches) panel.scrollIntoView({ block: "start" });
   if (job.language_status === "pending_review") {
-    const language = form("Confirmar idioma de la publicación", "Confirmar idioma", async d => { await api(`jobs/${job.id}/language-review`, { language: String(d.get("language")) }); await jobDetail(job.id); status.textContent = "Idioma confirmado con una nueva captura fechada."; });
+    const language = form("Confirmar idioma de la publicación", "Confirmar idioma", async d => { await api(`jobs/${job.id}/language-review`, { language: String(d.get("language")) }); if (isCurrent()) await jobDetail(job.id, "Idioma confirmado con una nueva captura fechada."); });
     select(language, "language", "Idioma de esta publicación", [["", "Elige el idioma después de leerla"], ["es", "Español"], ["en", "English"]]).required = true;
     panel.append(el("p", "El idioma del feed aún no está revisado. Confírmalo antes de preparar un paquete o documento.", "notice"), language);
   }
   panel.append(disclosure(`Historial de capturas (${observations.length})`, ...observations.map(o => el("pre", `${displayTime(o.captured_at)}\n${o.text}`, "source"))));
   const notes = await api<{ notes: string; accepted_at: string; operation: string; stale: boolean }[]>(`jobs/${job.id}/reviewed-notes`);
+  if (!isCurrent()) return;
   if (notes.length) panel.append(disclosure(`Notas del asistente aceptadas (${notes.length})`, ...notes.toReversed().map(note => {
     const entry = el("section"); entry.append(el("h3", note.operation === "interview_prep" ? "Preparación de entrevista" : "Notas de revisión"), el("p", `Aceptadas: ${displayTime(note.accepted_at)}.`));
     if (note.stale) entry.append(el("p", "Estas notas usan fuentes anteriores o evidencia que requiere revisión. Revisa el perfil y la vacante actuales antes de utilizarlas.", "notice"));
     entry.append(el("pre", note.notes, "source")); return entry;
   })));
-  const candidates = (await api<{ items: Job[] }>("jobs?limit=100")).items.filter(j => j.id !== job.id);
-  const duplicates = form("Decidir sobre duplicados", "Guardar decisión de duplicado", async d => { await api(`jobs/${job.id}/duplicate-decisions`, { secondary_id: String(d.get("secondary_id")), action: String(d.get("action")), reason: String(d.get("reason")), confirmed: d.has("confirmed") }); await jobs(); await jobDetail(job.id); status.textContent = "Decisión guardada conservando capturas y postulaciones."; });
+  const candidates: Job[] = [];
+  for (let offset = 0; ; offset += 100) {
+    const { items, total } = await api<{ items: Job[]; total: number }>(`jobs?limit=100&offset=${offset}`);
+    if (!isCurrent()) return;
+    candidates.push(...items.filter(item => item.id !== job.id));
+    if (!items.length || offset + items.length >= total) break;
+  }
+  const duplicates = form("Decidir sobre duplicados", "Guardar decisión de duplicado", async d => {
+    await api(`jobs/${job.id}/duplicate-decisions`, { secondary_id: String(d.get("secondary_id")), action: String(d.get("action")), reason: String(d.get("reason")), confirmed: d.has("confirmed") });
+    if (isCurrent()) await show("jobs", true, { jobId: job.id, jobMessage: "Decisión guardada conservando capturas y postulaciones." });
+  });
   select(duplicates, "secondary_id", "Otra vacante a revisar", [["", "Elige la otra publicación"], ...candidates.map(j => [j.id, `${j.title} (${j.source})`] as [string, string])]).required = true;
   select(duplicates, "action", "Decisión", [["merge", "Representan la misma vacante: vincular"], ["unmerge", "Son vacantes distintas: separar un vínculo existente"]]);
   field(duplicates, "reason", "Evidencia o motivo de la decisión", "textarea", true); checkbox(duplicates, "confirmed", "Revisé ambas publicaciones y confirmo esta decisión.", true);
   panel.append(disclosure("Revisar un posible duplicado", duplicates));
   if (job.canonical_id) panel.append(el("p", "Esta publicación está vinculada como alias a otra vacante. Las postulaciones se comparten en ese grupo."), button("Abrir vacante principal", () => jobDetail(String(job.canonical_id))));
-  await loadProfiles();
-  const p = profiles.at(-1);
-  if (p) { reading.before(await comparisonForm(p, job, match)); if (job.language_status !== "pending_review") panel.append(packetForm(p, job)); }
+  const p = (await loadProfiles()).at(-1);
+  if (!isCurrent()) return;
+  if (p) {
+    const comparison = await comparisonForm(p, job, match);
+    if (!isCurrent()) return;
+    reading.before(comparison);
+    if (job.language_status !== "pending_review") panel.append(packetForm(p, job));
+  }
   else reading.before(button("Crear mi perfil para comparar", () => show("profile", true, { returnJob: job.id })));
 }
 
@@ -584,7 +636,7 @@ function packetForm(p: Profile, job: Job) {
         })); output.append(review); return;
       }
       const preview = await api<NotesPreview>("assistant-imports/preview", response);
-      const review = el("div"); review.append(el("pre", preview.notes, "source"), button("Aceptar estas notas", async () => { await api("assistant-imports/accept", { preview_id: preview.id, accepted: true }); await jobDetail(job.id); status.textContent = "Notas aceptadas. Puedes volver a leerlas en «Notas del asistente aceptadas»."; })); output.append(review);
+      const review = el("div"); review.append(el("pre", preview.notes, "source"), button("Aceptar estas notas", async () => { await api("assistant-imports/accept", { preview_id: preview.id, accepted: true }); if (box.isConnected) await jobDetail(job.id, "Notas aceptadas. Puedes volver a leerlas en «Notas del asistente aceptadas»."); })); output.append(review);
     });
     field(notes, "response", "Respuesta JSON del asistente", "textarea", true); output.append(notes);
   });
@@ -637,17 +689,26 @@ function deliveryView(application: Application, initial: DeliveryChecklist) {
 }
 
 async function profile(returnJob?: string) {
-  root.replaceChildren(); await loadProfiles();
+  const root = activeRoot;
+  root.replaceChildren();
+  const profiles = await loadProfiles();
+  if (!root.isConnected) return;
+  const refresh = async (message: string) => {
+    if (!root.isConnected) return;
+    await profile(returnJob);
+    if (root.isConnected) status.textContent = message;
+  };
   root.append(el("p", profiles.length ? "Solo se usan los textos que apruebes y puedas respaldar." : "Empieza con una habilidad o un proyecto. Podrás añadir más después."));
   const editor = disclosure("Añadir a mi perfil");
   editor.open = !profiles.length;
   root.append(editor);
-  if (returnJob) pageActions.replaceChildren(button("Volver a la vacante", async () => { await show("jobs"); await jobDetail(returnJob); }));
+  if (returnJob) pageActions.replaceChildren(button("Volver a la vacante", () => show("jobs", true, { jobId: returnJob })));
   else if (profiles.length) pageActions.replaceChildren(button("Ver vacantes", () => show("jobs")));
   const contact = await api<Contact | null>("contact");
+  if (!root.isConnected) return;
   const contactForm = form("Datos de contacto para documentos", "Guardar contacto aprobado", async d => {
     await api("contact", { ...Object.fromEntries(d), approved: d.has("approved"), links: String(d.get("links")).split(/\r?\n/).map(s => s.trim()).filter(Boolean) });
-    await profile(returnJob); status.textContent = "Contacto guardado por separado. Podrás elegir incluirlo en cada documento.";
+    await refresh("Contacto guardado por separado. Podrás elegir incluirlo en cada documento.");
   });
   field(contactForm, "name", "Nombre para los documentos", "text", true, contact?.name ?? "");
   field(contactForm, "email", "Correo de contacto", "text", false, contact?.email ?? "");
@@ -672,7 +733,7 @@ async function profile(returnJob?: string) {
       const residence = String(data.get("residence")).trim(), city = String(data.get("city")).trim(), target = String(data.get("target")).trim();
       const modalities = data.getAll("modality").map(String);
       await api("profile/versions", { ...latest, preferences: { ...previous, ...(residence ? { residence } : {}), ...(city ? { city } : {}), ...(target ? { target } : {}), ...(modalities.length ? { accepted_modalities: modalities } : {}) } });
-    await profile(returnJob); status.textContent = "Preferencias guardadas en una versión nueva del perfil.";
+      await refresh("Preferencias guardadas en una versión nueva del perfil.");
     });
     field(preferences, "residence", "País de residencia", "text", false, String(latest.preferences.residence ?? ""));
     field(preferences, "city", "Ciudad de residencia", "text", false, String(latest.preferences.city ?? ""));
@@ -712,7 +773,7 @@ async function profile(returnJob?: string) {
         restart();
         status.textContent = "La corrección creará una versión nueva. Confirma por separado cada redacción que quieras usar en documentos.";
       }), button("Retirar del perfil", async () => {
-        await api("profile/versions", { ...latest, claims: latest.claims.map(other => other.id === c.id ? { ...other, status: "withdrawn" } : other), source_summary: "Candidate withdrew a claim; prior versions retained" }); await profile(returnJob); status.textContent = "Afirmación retirada en una versión nueva; el historial se conserva.";
+        await api("profile/versions", { ...latest, claims: latest.claims.map(other => other.id === c.id ? { ...other, status: "withdrawn" } : other), source_summary: "Candidate withdrew a claim; prior versions retained" }); await refresh("Afirmación retirada en una versión nueva; el historial se conserva.");
       })); list.append(item);
     }
     root.append(list, disclosure("Evidencia y versiones anteriores", ...profiles.toReversed().map(p => jsonView(p))));
@@ -729,9 +790,8 @@ async function profile(returnJob?: string) {
     const cefr = String(data.get("cefr") ?? ""), years = String(data.get("professional_years") ?? "").trim(), scope = String(data.get("occupational_scope") ?? "");
     const facts = { ...(cefr ? { cefr } : {}), ...(years ? { professional_years: Number(years) } : {}), ...(scope && claim.category === "experience" && claim.context === "professional" ? { occupational_scope: scope } : {}) };
     await api("profile/versions", { approved: confirmed || latest?.approved === true, source_summary: String(data.get("reference")), preferences: latest?.preferences ?? {}, claims: [...(latest?.claims ?? []).filter(c => c.id !== editing), { ...claim, facts }], evidence: [...(latest?.evidence ?? []), evidence] });
-    await profile(returnJob);
-    status.textContent = confirmed ? "Nueva versión guardada. Puedes añadir más información o revisar vacantes." : "Borrador guardado. Usa «Editar» para aprobar el texto cuando esté listo.";
-    title.focus();
+    await refresh(confirmed ? "Nueva versión guardada. Puedes añadir más información o revisar vacantes." : "Borrador guardado. Usa «Editar» para aprobar el texto cuando esté listo.");
+    if (root.isConnected) title.focus();
   });
   select(f, "category", "¿Qué quieres añadir?", [["skill", "Habilidad"], ["project", "Proyecto"], ["education", "Formación o matrícula"], ["authorization", "Autorización o convenio confirmado"], ["language", "Idioma"], ["experience", "Experiencia"], ["preference", "Preferencia o condición"]]);
   const spanish = field(f, "es", "Redacción en español", "textarea");
@@ -760,9 +820,14 @@ async function profile(returnJob?: string) {
 }
 
 async function applications(page = 0) {
-  await loadProfiles();
+  const root = activeRoot;
+  const revision = ++applicationsRevision;
+  const isCurrent = () => root.isConnected && revision === applicationsRevision;
   root.replaceChildren(el("p", "Prepara, registra avances y define tu siguiente paso. Solo registra un envío cuando realmente se haya completado."));
-  const { items, total } = await api<{ items: Application[]; total: number }>(`applications?limit=100&offset=${page * 100}`);
+  const [profiles, { items, total }] = await Promise.all([
+    loadProfiles(), api<{ items: Application[]; total: number }>(`applications?limit=100&offset=${page * 100}&order=desc`),
+  ]);
+  if (!isCurrent()) return;
   const activeProfile = profiles.at(-1);
   if (activeProfile) root.append(answerBank(activeProfile, api));
   if (!items.length) {
@@ -770,9 +835,17 @@ async function applications(page = 0) {
     empty.append(el("h2", "Aún no tienes postulaciones"), el("p", "Abre una vacante y elige «Preparar postulación». Para empezar, puedes volver a tus vacantes guardadas."), button("Ir a mis vacantes", () => show("jobs")));
     root.append(empty);
   }
-  for (const a of items.toReversed()) {
+  for (const a of items) {
     const [{ job }, detail, checklist] = await Promise.all([api<{ job: Job }>(`jobs/${a.vacancy_id}`), api<{ timeline: ApplicationEvent[] }>(`applications/${a.id}`), api<DeliveryChecklist>(`applications/${a.id}/deliverables`)]);
+    if (!isCurrent()) return;
     const panel = el("section", undefined, "application");
+    const refresh = async (message: string) => {
+      if (!panel.isConnected) return;
+      const pending = applications(page);
+      const updated = applicationsRevision;
+      await pending;
+      if (root.isConnected && updated === applicationsRevision) status.textContent = message;
+    };
     const identity = el("div"), header = el("header", undefined, "application-header"), nextStep = el("div", undefined, "next-step");
     identity.append(el("h2", job.title), el("p", job.company ?? "Empresa sin indicar", "muted"));
     header.append(identity, el("p", label(a.stage), "stage"));
@@ -783,7 +856,8 @@ async function applications(page = 0) {
     const summaryNodes = Array.from(panel.childNodes);
     const timeline = el("ol"); for (const e of detail.timeline) timeline.append(el("li", `${displayTime(e.occurred_at)} · ${label(e.type)}: ${e.notes}`)); panel.append(disclosure("Historial", timeline));
     const corrected = new Set(detail.timeline.filter(e => e.type === "correction").map(e => e.corrects_event_id));
-    const correction = form("Corregir un evento registrado por error", "Registrar corrección", async d => { await api(`applications/${a.id}/events`, { type: "correction", key: crypto.randomUUID(), corrects_event_id: String(d.get("target")), notes: String(d.get("notes")), occurred_at: new Date(String(d.get("occurred_at"))).toISOString() }); await applications(); status.textContent = "Corrección añadida al historial. El evento original se conserva."; });
+    const hasSubmission = effectiveEvents(detail.timeline).some(event => event.type === "submitted");
+    const correction = form("Corregir un evento registrado por error", "Registrar corrección", async d => { await api(`applications/${a.id}/events`, { type: "correction", key: crypto.randomUUID(), corrects_event_id: String(d.get("target")), notes: String(d.get("notes")), occurred_at: new Date(String(d.get("occurred_at"))).toISOString() }); await refresh("Corrección añadida al historial. El evento original se conserva."); });
     select(correction, "target", "Evento registrado por error", [["", "Elige un evento"], ...detail.timeline.filter(e => e.type !== "correction" && !corrected.has(e.id)).map(e => [e.id, `${displayTime(e.occurred_at)}: ${label(e.type)}`] as [string, string])]).required = true;
     field(correction, "notes", "Motivo de la corrección", "textarea", true); field(correction, "occurred_at", "Cuándo confirmaste la corrección", "datetime-local", true); panel.append(disclosure("Corregir un registro sin borrar su historial", correction));
     const p = profiles.at(-1);
@@ -798,16 +872,28 @@ async function applications(page = 0) {
       if (current.job.observation_id !== job.observation_id) throw new Error("La vacante cambió. Vuelve a abrir la postulación.");
       return { profile: versions.items.at(-1), contact, artifacts };
     }, api));
-    if (p) panel.append(await documentView(p, job, a));
-    const next = form("Siguiente paso", "Guardar siguiente paso", async d => { const due = String(d.get("due_at") ?? ""); await api(`applications/${a.id}/events`, { type: "next_action", key: crypto.randomUUID(), notes: String(d.get("notes")), ...(due ? { due_at: new Date(due).toISOString() } : {}) }); await applications(); status.textContent = "Siguiente paso guardado."; });
+    if (p) panel.append(await documentView(p, job, a, refresh));
+    const next = form("Siguiente paso", "Guardar siguiente paso", async d => {
+      const due = String(d.get("due_at") ?? "");
+      const due_at = !due ? null : due === initialDue ? a.due_at : new Date(due).toISOString();
+      await api(`applications/${a.id}/events`, { type: "next_action", key: crypto.randomUUID(), notes: String(d.get("notes")), due_at });
+      await refresh("Siguiente paso guardado.");
+    });
     const nextNotes = field(next, "notes", "Qué harás después", "text", true, a.next_action ?? "");
-    field(next, "due_at", "Fecha y hora local", "datetime-local");
+    const dueField = field(next, "due_at", "Fecha y hora local", "datetime-local");
+    if (a.due_at) {
+      const date = new Date(a.due_at);
+      dueField.value = new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+    }
+    const initialDue = dueField.value;
     panel.append(next);
-    const eventForm = form("Registrar avance", "Guardar avance", async d => { const occurred = String(d.get("occurred_at") ?? ""); await api(`applications/${a.id}/events`, { type: String(d.get("type")), key: crypto.randomUUID(), notes: String(d.get("notes")), ...(occurred ? { occurred_at: new Date(occurred).toISOString() } : {}) }); await applications(); status.textContent = "Avance registrado."; });
-    select(eventForm, "type", "Tipo de avance", ["note", "ready_for_review", "ready_to_submit", "reply", "interview", "interview_round", "offer", "rejected", "withdrawn", "closed_without_submission"].map(s => [s, label(s)]));
+    const eventForm = form("Registrar avance", "Guardar avance", async d => { const occurred = String(d.get("occurred_at") ?? ""); await api(`applications/${a.id}/events`, { type: String(d.get("type")), key: crypto.randomUUID(), notes: String(d.get("notes")), ...(occurred ? { occurred_at: new Date(occurred).toISOString() } : {}) }); await refresh("Avance registrado."); });
+    const eventTypes = ["note", "ready_for_review", "ready_to_submit", "reply", "interview", "interview_round", "offer", "rejected", "withdrawn"];
+    if (!hasSubmission) eventTypes.push("closed_without_submission");
+    select(eventForm, "type", "Tipo de avance", eventTypes.map(s => [s, label(s)]));
     field(eventForm, "notes", "Motivo o detalle", "textarea", true); field(eventForm, "occurred_at", "Cuándo ocurrió (obligatorio para resultados)", "datetime-local"); panel.append(disclosure("Registrar un avance o resultado", eventForm));
-    if (!["submitted", "interview", "offer", "rejected", "withdrawn", "closed_without_submission"].includes(a.stage)) {
-      const sent = form("Confirmar envío completado", "Registrar envío completado", async d => { await api(`applications/${a.id}/events`, { type: "submitted", key: crypto.randomUUID(), artifact_ids: d.getAll("artifact_id").map(String), external_cv_version: String(d.get("external_cv_version")), asserted_completed: d.has("completed"), occurred_at: new Date(String(d.get("occurred_at"))).toISOString(), notes: String(d.get("notes")) }); await applications(); status.textContent = "Envío registrado según tu confirmación."; });
+    if (!hasSubmission && !["submitted", "interview", "offer", "rejected"].includes(a.stage)) {
+      const sent = form("Confirmar envío completado", "Registrar envío completado", async d => { await api(`applications/${a.id}/events`, { type: "submitted", key: crypto.randomUUID(), artifact_ids: d.getAll("artifact_id").map(String), external_cv_version: String(d.get("external_cv_version")), asserted_completed: d.has("completed"), occurred_at: new Date(String(d.get("occurred_at"))).toISOString(), notes: String(d.get("notes")) }); await refresh("Envío registrado según tu confirmación."); });
       for (const artifact of await api<Artifact[]>(`artifacts?application_id=${a.id}`)) if (artifact.kind !== "interview_notes") { const choice = checkbox(sent, "artifact_id", `Usé este documento: ${artifact.kind}, versión ${artifact.version}${artifact.kind === "cv" ? ` · ${artifact.file_hash.slice(0, 12)}` : ""}`); choice.value = artifact.id; }
       field(sent, "external_cv_version", "Versión del CV externo enviado (opcional si no seleccionas un CV guardado)", "text");
       field(sent, "occurred_at", "Fecha y hora del envío", "datetime-local", true); field(sent, "notes", "Método y referencia del envío", "textarea", true); checkbox(sent, "completed", "Confirmo que completé el envío al empleador.", true); panel.append(disclosure("Ya completé el envío", sent));
@@ -820,18 +906,42 @@ async function applications(page = 0) {
     });
     editStep.className = "primary";
     nextStep.append(editStep);
+    if (!isCurrent()) return;
     panel.append(more); root.append(panel);
   }
   if (page > 0) root.append(button("Página anterior de postulaciones", () => applications(page - 1)));
   if (total > (page + 1) * 100) root.append(button("Siguiente página de postulaciones", () => applications(page + 1)));
 }
 
+function importDraft(output: HTMLElement) {
+  let revision = 0;
+  const invalidate = () => {
+    const version = ++revision;
+    output.replaceChildren();
+    return () => version === revision && output.isConnected;
+  };
+  async function preview<T>(path: string, input: unknown) {
+    const isCurrent = invalidate();
+    try {
+      const proposal = await api<T>(path, input);
+      if (isCurrent()) return { proposal, isCurrent };
+    } catch (error) {
+      if (isCurrent()) throw error;
+    }
+  }
+  return { invalidate, preview };
+}
+
 async function tools() {
+  const root = activeRoot;
   root.replaceChildren(el("p", "Importa con vista previa. Los archivos originales no se modifican."));
-  const sourceOutput = el("div"), sourceForm = form("Importar una alerta u oferta", "Previsualizar oferta", async d => {
+  const sourceOutput = el("div"), sourceDraft = importDraft(sourceOutput);
+  const sourceForm = form("Importar una alerta u oferta", "Previsualizar oferta", async d => {
     const captured = String(d.get("captured_at") ?? "");
     const input = { source_id: String(d.get("source_id")), format: String(d.get("format")), content: String(d.get("content")), ...(d.get("original_url") ? { original_url: String(d.get("original_url")) } : {}), ...(captured ? { captured_at: new Date(captured).toISOString() } : {}) };
-    const preview = await api<SourceImportPreview>("source-imports/preview", input);
+    const result = await sourceDraft.preview<SourceImportPreview>("source-imports/preview", input);
+    if (!result) return;
+    const { proposal: preview, isCurrent } = result;
     const fieldNames: Record<string, string> = { title: "cargo", company: "empresa", location: "ubicación", apply_url: "enlace de postulación" };
     const missing = preview.confirmation_required.map(key => fieldNames[key] ?? key);
     const detected = preview.detected, facts = el("dl", undefined, "job-facts");
@@ -845,8 +955,9 @@ async function tools() {
       return;
     }
     const accept = form("Confirmar importación asistida", "Guardar oferta importada", async confirmation => {
+      if (!isCurrent()) return;
       await api("source-imports/commit", { preview_id: preview.id, input_hash: preview.input_hash, accepted: confirmation.has("accepted") });
-      sourceOutput.replaceChildren(el("p", "Oferta importada. La fuente original y cualquier enlace ATS relacionado quedaron separados para revisión."));
+      if (isCurrent()) sourceOutput.replaceChildren(el("p", "Oferta importada. La fuente original y cualquier enlace ATS relacionado quedaron separados para revisión."));
     });
     checkbox(accept, "accepted", preview.requires_confirmation ? `Acepto guardar con estos datos sin indicar: ${missing.join(", ")}.` : "Revisé los campos detectados y acepto guardar esta observación.", true);
     sourceOutput.append(accept);
@@ -856,35 +967,68 @@ async function tools() {
   field(sourceForm, "original_url", "Enlace original (necesario si no hay enlace de postulación)", "url");
   field(sourceForm, "captured_at", "Fecha de captura (opcional)", "datetime-local");
   field(sourceForm, "content", "Contenido exportado o pegado", "textarea", true);
-  const output = el("div"), f = form("Importar historial", "Ver importación propuesta", async d => {
-    const preview = await api<ImportPreview>("imports/preview", Object.fromEntries(d));
+  sourceForm.addEventListener("input", sourceDraft.invalidate);
+  sourceForm.addEventListener("change", sourceDraft.invalidate);
+  const output = el("div"), historyDraft = importDraft(output);
+  const f = form("Importar historial", "Ver importación propuesta", async d => {
+    const result = await historyDraft.preview<ImportPreview>("imports/preview", Object.fromEntries(d));
+    if (!result) return;
+    const { proposal: preview, isCurrent } = result;
     const review = form("Aceptar importación", "Aceptar importación", async accepted => {
+      if (!isCurrent()) return;
       const classifications = preview.kind === "tracker" ? preview.rows.map((_, i) => String(accepted.get(`row-${i}`))) : undefined;
       await api("imports/commit", { preview_id: preview.id, input_hash: preview.input_hash, accepted: accepted.has("accepted"), classifications });
-      output.replaceChildren(el("p", "Importación completada. Revisa las vacantes guardadas."));
+      if (isCurrent()) output.replaceChildren(el("p", "Importación completada. Revisa las vacantes guardadas."));
     });
     output.replaceChildren(el("h2", "Revisión de la importación"), ...preview.warnings.map(s => el("p", s)), jsonView(preview.rows));
     if (preview.kind === "tracker") preview.rows.forEach((r, i) => select(review, `row-${i}`, `${String(r.title)}: cómo interpretar esta fila`, [["", "Elige una clasificación"], ["saved", "Solo guardada"], ["preparing", "En preparación"], ["skip", "No importar"]]).required = true);
     checkbox(review, "accepted", "Revisé la propuesta y acepto la importación.", true); output.append(review);
   });
-  select(f, "kind", "Formato", [["seen_jobs", "seen_jobs.json"], ["tracker", "Tracker CSV (encabezado title obligatorio)"]]); field(f, "source", "Nombre de la fuente", "text", true);
+  select(f, "kind", "Formato", [["seen_jobs", "seen_jobs.json"], ["tracker", "Tracker CSV (encabezado title obligatorio)"]]);
+  const sourceName = field(f, "source", "Nombre de la fuente", "text", true);
   const content = field(f, "contents", "Contenido del archivo", "textarea", true);
   const fileLabel = el("label", "Cargar un archivo local"), file = el("input"); file.type = "file"; file.accept = ".json,.csv"; file.id = "import-file"; fileLabel.htmlFor = file.id;
-  file.addEventListener("change", () => { const chosen = file.files?.[0]; if (!chosen) return; if (chosen.size > 800_000) { status.textContent = "El archivo supera el límite de 800 KB."; return; } void chosen.text().then(s => { content.value = s; const source = f.elements.namedItem("source") as HTMLInputElement; source.value = chosen.name; }); });
+  f.addEventListener("input", historyDraft.invalidate);
+  f.addEventListener("change", event => { if (event.target !== file) historyDraft.invalidate(); });
+  file.addEventListener("change", async () => {
+    const isCurrent = historyDraft.invalidate();
+    const chosen = file.files?.[0];
+    if (!chosen) return;
+    content.value = "";
+    sourceName.value = "";
+    status.textContent = "";
+    if (chosen.size > 800_000) {
+      file.value = "";
+      status.textContent = "El archivo supera el límite de 800 KB.";
+      return;
+    }
+    try {
+      const contents = await chosen.text();
+      if (!isCurrent()) return;
+      content.value = contents;
+      sourceName.value = chosen.name;
+    } catch {
+      if (!isCurrent()) return;
+      file.value = "";
+      status.textContent = "No se pudo leer el archivo seleccionado.";
+    }
+  });
   f.prepend(fileLabel, file); root.append(disclosure("Importar una alerta o una oferta sin iniciar sesión", el("p", "Procesa un archivo .eml, HTML, texto, enlace o JSON guardado localmente. No se usan cookies, credenciales ni automatización de la cuenta."), sourceForm, sourceOutput), f, output, el("h2", "Respaldo local"), el("p", "El respaldo incluye SQLite y los extractos retenidos. La comprobación restaura una copia temporal separada y compara sus huellas."));
-  root.append(button("Crear respaldo privado", async () => { const backup = await api<{ id: string }>("backups", {}); await tools(); status.textContent = `Respaldo creado: ${backup.id}`; }));
+  root.append(button("Crear respaldo privado", async () => { const backup = await api<{ id: string }>("backups", {}); if (!root.isConnected) return; await tools(); if (root.isConnected) status.textContent = `Respaldo creado: ${backup.id}`; }));
   for (const backup of await api<{ id: string }[]>("backups")) {
     const row = el("p", backup.id); row.append(button("Comprobar copia restaurada", async () => { const report = await api(`backups/${backup.id}/verify`, {}); row.append(jsonView(report)); })); root.append(row);
   }
 }
 
 async function search() {
+  const root = activeRoot;
   const boardShortcut = button("Empresas vigiladas", () => document.getElementById("watched-title")?.focus());
   boardShortcut.className = "board-shortcut";
   const [sourceStatus, watched] = await Promise.all([
     api<{ admitted: (Record<string, unknown> & { request_budget?: { daily_attempts?: number }; id: string; name?: string; state?: string; mode?: string; reviewed_at?: string; policy_url?: string; attribution?: string; schedulable?: boolean; user_action_required?: boolean; blocked_pending_review?: { reason?: string } | null; last_snapshot?: { fetched_at?: string } | null })[]; disabled: { id: string; reason?: string }[] }>("sources"),
     watchedBoardsView(unread => { boardShortcut.textContent = unread ? `Empresas vigiladas (${unread} sin leer)` : "Empresas vigiladas"; }),
   ]);
+  if (!root.isConnected) return;
   const searchIntro = el("div", undefined, "search-intro");
   searchIntro.append(el("p", "Las ofertas que coincidan se guardarán en Vacantes.", "muted"), boardShortcut);
   watched.append(anchor("https://www.ycombinator.com/jobs/role/software-engineer", "Explorar empleos de ingeniería en Y Combinator"));
@@ -936,7 +1080,9 @@ async function search() {
   checkbox(f, "include_details", "Cargar detalle de los primeros resultados (usa peticiones adicionales limitadas).");
   checkbox(f, "opt_in", "Autorizo la consulta experimental de páginas públicas de LinkedIn o Indeed en esta búsqueda, en bajo volumen y sin cuenta, cookies ni envío de postulaciones.");
   organizeSearchForm(f);
-  root.append(f, output, watched, await scheduleView());
+  const schedule = await scheduleView();
+  if (!root.isConnected) return;
+  root.append(f, output, watched, schedule);
   const searchSubmit = f.querySelector<HTMLButtonElement>('button[type="submit"]')!;
   const openSave = button("Guardar criterios", () => {
     actions.hidden = true;
@@ -954,7 +1100,8 @@ async function search() {
       return;
     }
     await api("search-presets", { name, ...searchCriteria(new FormData(f)) });
-    await search(); status.textContent = "Criterios guardados sin cambiar tu perfil. Los permisos se confirman para cada búsqueda.";
+    if (!root.isConnected) return;
+    await search(); if (root.isConnected) status.textContent = "Criterios guardados sin cambiar tu perfil. Los permisos se confirman para cada búsqueda.";
   });
   const saveFields = el("div", undefined, "search-save"), actions = el("div", undefined, "search-actions");
   saveFields.hidden = true;
@@ -985,6 +1132,7 @@ async function search() {
   actions.append(searchSubmit, openSave);
   f.append(saveFields, actions);
   const presets = await api<{ id: string; name: string }[]>("search-presets");
+  if (!root.isConnected) return;
   if (presets.length) {
     const group = el("section");
     group.append(el("h2", "Criterios guardados"), el("p", "Para buscar en LinkedIn o Indeed con estos criterios, confirma primero el permiso de consulta arriba.", "muted"));
@@ -1004,6 +1152,7 @@ async function search() {
     section.append(jsonView({ attribution: s.attribution, last_attempt: s.last_attempt, last_snapshot: s.last_snapshot })); return section;
   }), el("p", `Sin automatización admitida: ${sourceStatus.disabled.map(s => s.id).join(", ")}. Puedes pegar sus vacantes manualmente.`)));
   const history = await api<SearchRun[]>("search-runs");
+  if (!root.isConnected) return;
   root.append(disclosure("Historial de búsquedas", ...history.toReversed().map(r => {
     const section = el("section"); renderRun(section, r); return section;
   })));
@@ -1076,7 +1225,7 @@ async function watchedBoardsView(onUnread: (count: number) => void) {
       if (filter.value !== "all" && filter.value !== group) continue;
       const card = el("li");
       card.append(button(`Abrir ${alert.title}${alert.company ? ` · ${alert.company}` : ""}`, async () => {
-        await show("jobs"); await jobDetail(alert.vacancy_id);
+        await show("jobs", true, { jobId: alert.vacancy_id });
         if (!alert.read_at) await api(`job-alerts/${encodeURIComponent(alert.id)}/read`, {});
       }), el("p", `${alert.read_at ? "Leído" : "Sin leer"} · ${alert.kind === "reopened" ? "Vacante reaparecida" : "Vacante nueva"} · ${displayTime(alert.detected_at)} (Bogotá).`, "job-provenance"));
       if (alert.salary) card.append(el("p", alert.salary));
@@ -1196,7 +1345,7 @@ function renderRun(output: HTMLElement, run: SearchRun) {
     const list = el("ul", undefined, "records");
     const changes = { new: "Nueva", updated: "Actualizada", unchanged: "Ya guardada" };
     for (const match of run.matches) {
-      const row = button(match.title, async () => { await show("jobs"); await jobDetail(match.id); });
+      const row = button(match.title, () => show("jobs", true, { jobId: match.id }));
       const item = el("li"); item.append(row, el("span", ` ${match.company ? `${match.company} · ` : ""}${changes[match.change]}`)); list.append(item);
     }
     output.append(disclosure(`Vacantes de esta consulta (${run.matches.length})`, list));
@@ -1204,7 +1353,7 @@ function renderRun(output: HTMLElement, run: SearchRun) {
   if (!["success", "success_empty"].includes(run.status)) output.append(el("p", "Un fallo de consulta no indica que no existan vacantes. Las vacantes anteriores se conservan."));
 }
 
-async function documentView(p: Profile, job: Job, a: Application) {
+async function documentView(p: Profile, job: Job, a: Application, refresh: (message: string) => Promise<void>) {
   const panel = el("section"), previewOutput = el("div"), contact = await api<Contact | null>("contact");
   const evaluations = (await api<Evaluation[]>(`evaluations?vacancy_id=${job.id}`)).filter(e => !e.stale && e.profile_version === p.id);
   const readiness = await api<{ checks: { name: string; status: string }[]; text_ready: boolean; pdf_ready: boolean }>(`applications/${a.id}/readiness`);
@@ -1214,7 +1363,7 @@ async function documentView(p: Profile, job: Job, a: Application) {
   async function preview(input: unknown) {
     const result = await api<{ content: string; input_hash: string; previous_version: number | null; keyword_coverage: { numerator: number; denominator: number; items: unknown[] }; changes: { added_claim_ids: string[]; removed_claim_ids: string[] } }>("artifacts/preview", input);
     const changes = (ids: string[]) => ids.map(id => p.claims.find(c => c.id === id)?.variants[job.language] ?? "Afirmación de una versión anterior").join("; ") || "Ninguna";
-    const accept = form("Aceptar versión de documento", "Guardar esta versión", async d => { if (!d.has("accepted")) return; await api("artifacts", { ...input as object, preview_hash: result.input_hash }); await applications(); status.textContent = "Versión guardada para revisar el contenido y su formato."; });
+    const accept = form("Aceptar versión de documento", "Guardar esta versión", async d => { if (!d.has("accepted")) return; await api("artifacts", { ...input as object, preview_hash: result.input_hash }); await refresh("Versión guardada para revisar el contenido y su formato."); });
     checkbox(accept, "accepted", "Revisé el texto y los cambios y quiero guardar esta versión.", true);
     previewOutput.replaceChildren(el("h4", "Vista previa antes de guardar"), el("pre", result.content, "source"), el("p", `Añadidas o cambiadas: ${changes(result.changes.added_claim_ids)}. Retiradas: ${changes(result.changes.removed_claim_ids)}.`), el("p", `Términos seleccionados presentes y sustentados: ${result.keyword_coverage.numerator}/${result.keyword_coverage.denominator}. Es una comprobación literal, no una puntuación ATS. Los términos ausentes no se insertan.`), disclosure("Detalle de términos y brechas", jsonView(result.keyword_coverage.items)), accept);
   }
@@ -1237,12 +1386,12 @@ async function documentView(p: Profile, job: Job, a: Application) {
     artifactPanel.append(el("pre", content, "source"));
     if (!artifact.requires_new_draft) artifactPanel.append(
       button("Exportar texto Markdown", () => download(`document-${a.id}-v${artifact.version}.md`, content, "text/markdown")),
-      button("Aprobar contenido de esta versión", async () => { await api(`artifacts/${artifact.id}/review`, { accepted: true }); await applications(); status.textContent = "Revisión de contenido registrada. El envío y la revisión visual siguen pendientes."; }),
-      button("Compilar PDF de contenido aprobado", async () => { const report = await api<RenderReport>(`artifacts/${artifact.id}/renders`, {}); await applications(); status.textContent = report.compile === "passed" ? "PDF compilado. Abre su versión para revisar el texto y las páginas." : "No se completó el PDF. El contenido de texto sigue disponible; revisa el estado de las herramientas."; }));
+      button("Aprobar contenido de esta versión", async () => { await api(`artifacts/${artifact.id}/review`, { accepted: true }); await refresh("Revisión de contenido registrada. El envío y la revisión visual siguen pendientes."); }),
+      button("Compilar PDF de contenido aprobado", async () => { const report = await api<RenderReport>(`artifacts/${artifact.id}/renders`, {}); await refresh(report.compile === "passed" ? "PDF compilado. Abre su versión para revisar el texto y las páginas." : "No se completó el PDF. El contenido de texto sigue disponible; revisa el estado de las herramientas."); }));
     const reviewOutput = el("div"), reviewForm = form("Importar revisión de este documento", "Revisar propuesta del revisor", async d => {
       const response = JSON.parse(String(d.get("response"))); if (!response || response.artifact_id !== artifact.id) throw new Error("La respuesta debe corresponder a esta versión de documento.");
       const proposal = await api<{ id: string; notes: string; preview: { content: string; changes: unknown } }>("document-reviews/preview", response);
-      const accept = form("Aceptar revisión de documento", "Guardar propuesta como nueva versión", async d => { await api("document-reviews/accept", { preview_id: proposal.id, accepted: d.has("accepted") }); await applications(); status.textContent = "Propuesta guardada en otra versión. Revisa y aprueba su contenido antes de compilarla."; });
+      const accept = form("Aceptar revisión de documento", "Guardar propuesta como nueva versión", async d => { await api("document-reviews/accept", { preview_id: proposal.id, accepted: d.has("accepted") }); await refresh("Propuesta guardada en otra versión. Revisa y aprueba su contenido antes de compilarla."); });
       checkbox(accept, "accepted", "Leí los comentarios y el texto propuesto y acepto guardar otra versión.", true);
       reviewOutput.replaceChildren(el("p", proposal.notes), el("pre", proposal.preview.content, "source"), disclosure("Cambios propuestos", jsonView(proposal.preview.changes)), accept);
     });
@@ -1259,7 +1408,7 @@ async function documentView(p: Profile, job: Job, a: Application) {
       if (report.compile === "passed") {
         checked.append(anchor(`/api/renders/${report.id}/pdf`, "Abrir PDF para revisar páginas"));
         if (!artifact.requires_new_draft) {
-          const visual = form("Registrar inspección visual de este PDF", "Registrar revisión visual", async d => { await api(`renders/${report.id}/visual-review`, { inspected: d.has("inspected"), page_count: Number(d.get("pages")), notes: String(d.get("notes")) }); await applications(); status.textContent = "Inspección visual registrada para esta versión exacta de PDF."; });
+          const visual = form("Registrar inspección visual de este PDF", "Registrar revisión visual", async d => { await api(`renders/${report.id}/visual-review`, { inspected: d.has("inspected"), page_count: Number(d.get("pages")), notes: String(d.get("notes")) }); await refresh("Inspección visual registrada para esta versión exacta de PDF."); });
           field(visual, "pages", "Cantidad de páginas que revisaste", "text", true); field(visual, "notes", "Observaciones de diseño y legibilidad", "textarea"); checkbox(visual, "inspected", "Abrí este PDF y revisé todas sus páginas.", true); checked.append(visual);
         }
       } else if (report.code) checked.append(el("p", report.code));
@@ -1270,10 +1419,12 @@ async function documentView(p: Profile, job: Job, a: Application) {
   return panel;
 }
 async function scheduleView() {
+  const root = activeRoot;
   const sourceStatus = await api<{ admitted: { id: string; name?: string; schedulable?: boolean; state?: string }[] }>("sources");
   const panel = el("section"), scheduler = form("Configurar búsqueda local periódica", "Guardar programación", async d => {
     await api("schedules", { sources: d.getAll("source").map(String), keywords: String(d.get("keywords")).split(",").map(s => s.trim()).filter(Boolean), frequency_hours: Number(d.get("frequency")), enabled: d.has("enabled") });
-    await search(); status.textContent = "Programación guardada con la frecuencia y activación elegidas.";
+    if (!panel.isConnected) return;
+    await search(); if (root.isConnected) status.textContent = "Programación guardada con la frecuencia y activación elegidas.";
   });
   field(scheduler, "keywords", "Términos de la búsqueda periódica", "text", true, developmentKeywords.join(", "));
   select(scheduler, "frequency", "Frecuencia que eliges", [["", "Elige una frecuencia"], ["6", "Cada 6 horas"], ["12", "Cada 12 horas"], ["24", "Cada 24 horas"]]).required = true;
@@ -1282,11 +1433,12 @@ async function scheduleView() {
   panel.append(disclosure("Programar búsquedas locales (desactivado inicialmente)", el("p", "Para buscar también con la aplicación cerrada, instala la tarea opcional de Windows según la sección «Programación local» del manual. Al reanudar, los intervalos perdidos se agrupan en una consulta por búsqueda."), scheduler));
   for (const s of await api<Schedule[]>("schedules")) {
     const row = el("section"); row.append(el("p", `${s.enabled ? "Activada" : "Desactivada"}: cada ${s.frequency_hours} horas, ${s.keywords.join(", ")}. Próxima: ${displayTime(s.next_due_at)}. Intervalos perdidos: ${s.missed_intervals}. Último resultado: ${s.last_outcome ?? "Sin ejecutar"}.`),
-      button(s.enabled ? "Desactivar búsqueda periódica" : "Activar frecuencia guardada", async () => { await api("schedules", { ...s, enabled: !s.enabled }); await search(); status.textContent = "Estado de programación actualizado."; })); panel.append(row);
+      button(s.enabled ? "Desactivar búsqueda periódica" : "Activar frecuencia guardada", async () => { await api("schedules", { ...s, enabled: !s.enabled }); if (!panel.isConnected) return; await search(); if (root.isConnected) status.textContent = "Estado de programación actualizado."; })); panel.append(row);
   }
   return panel;
 }
 async function outcomeView() {
+  const root = activeRoot;
   root.replaceChildren(el("p", "Aquí verás las respuestas y entrevistas de tus postulaciones enviadas."));
   const output = el("div"), f = form("Elegir ventana del informe", "Actualizar informe", async d => { await render(Number(d.get("maturity")), String(d.get("from")), String(d.get("to"))); });
   field(f, "from", "Envíos desde (hora de Bogotá, opcional)", "datetime-local"); field(f, "to", "Envíos hasta (hora de Bogotá, opcional)", "datetime-local");
@@ -1331,7 +1483,7 @@ function digestPanel(digest: DailyDigest) {
     const list = el("ul");
     for (const job of jobs) {
       const row = el("li");
-      row.append(button(job.title, async () => { await show("jobs"); await jobDetail(job.id); }),
+      row.append(button(job.title, () => show("jobs", true, { jobId: job.id })),
         el("span", " · " + ("action" in job ? job.action + " · " : "") + displayTime(job.at)));
       list.append(row);
     }
@@ -1348,8 +1500,9 @@ function digestPanel(digest: DailyDigest) {
   return panel;
 }
 async function today() {
+  const root = activeRoot;
   const { items, digest, networking_reminders } = await api<{ items: TodayItem[]; digest: DailyDigest; networking_reminders: NetworkingReminder[] }>("today");
-  if (root.dataset.view !== "today") return;
+  if (!root.isConnected) return;
   root.replaceChildren(digestPanel(digest));
   const reminders = el("section");
   reminders.append(el("h2", "Seguimientos de networking"));
@@ -1388,25 +1541,40 @@ async function today() {
       if (card.isConnected) await today();
     }));
     card.append(el("p", item.deadline ? "Cierre: " + displayTime(item.deadline) + " (Bogotá)." : "Cierre sin fecha publicada."),
-      button("Revisar vacante", async () => { await show("jobs"); await jobDetail(item.id); }));
+      button("Revisar vacante", () => show("jobs", true, { jobId: item.id })));
     root.append(card);
   }
 }
 
-async function show(view: string, focusHeading = true, context: { marketGapMonth?: string; networkingVacancyId?: string; networkingContactId?: string; returnJob?: string } = {}) {
-  const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, async id => { await show("jobs"); await jobDetail(id); }, context.marketGapMonth)], profile: ["Mi perfil", () => profile(context.returnJob)], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
+async function show(view: string, focusHeading = true, context: { marketGapMonth?: string; networkingVacancyId?: string; networkingContactId?: string; returnJob?: string; jobId?: string; jobMessage?: string } = {}) {
+  // Each navigation owns its content. A pending render can only update its detached view.
+  const root = activeRoot.cloneNode(false) as HTMLElement;
+  activeRoot.replaceWith(root);
+  activeRoot = root;
+  const views: Record<string, [string, () => void | Promise<void>]> = { jobs: ["Vacantes", jobs], search: ["Buscar oportunidades", search], market: ["Mercado", () => marketView(root, marketApi, id => show("jobs", true, { jobId: id }), context.marketGapMonth)], profile: ["Mi perfil", () => profile(context.returnJob)], applications: ["Postulaciones", applications], outcomes: ["Resultados", outcomeView], tools: ["Importar y respaldar", tools] };
   views.networking = ["Networking", () => networkingView(root, api, context.networkingVacancyId, context.networkingContactId)];
   views.today = ["Hoy", today];
   const selected = views[view] ?? views.jobs!; title.textContent = selected[0]; document.title = `${selected[0]} | Mi búsqueda laboral`;
   document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => { if (b.dataset.view === view) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   pageActions.replaceChildren();
   root.dataset.view = view; status.textContent = ""; root.setAttribute("aria-busy", "true");
-  try { await selected[1](); if (focusHeading) title.focus(); } finally { root.removeAttribute("aria-busy"); }
+  try {
+    await selected[1]();
+    if (!root.isConnected) return;
+    if (context.jobId) await jobDetail(context.jobId, context.jobMessage);
+    else if (focusHeading) title.focus();
+  } catch (error) {
+    if (root.isConnected) throw error;
+  } finally {
+    root.removeAttribute("aria-busy");
+  }
 }
 document.querySelectorAll<HTMLButtonElement>("nav [data-view]").forEach(b => b.addEventListener("click", () => {
-  void busy(b, async () => {
-    await show(b.dataset.view!);
-    if (mobileNavigation.matches) moreNavigation.open = false;
+  if (mobileNavigation.matches) moreNavigation.open = false;
+  const pending = show(b.dataset.view!);
+  const root = activeRoot;
+  void pending.catch(error => {
+    if (root.isConnected) status.textContent = error instanceof Error ? error.message : "No se pudo abrir la vista.";
   });
 }));
 void show("jobs", false).catch(error => { status.textContent = error.message; });
